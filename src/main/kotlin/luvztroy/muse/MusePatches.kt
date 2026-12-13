@@ -94,14 +94,6 @@ private val museCompatibility = Compatibility(
         AppTarget(version = "20.0.0.10.143", versionCode = 1062501698, minSdk = 29)
     )
 )
-private val longPressCompatibility = Compatibility(
-    packageName = ORIGINAL, name = "Muse", apkFileType = ApkFileType.APK_REQUIRED,
-    targets = listOf(AppTarget(version = "18.0.0.14.161", versionCode = 1062301956, minSdk = 29))
-)
-private val longPressCompatibility19 = Compatibility(
-    packageName = ORIGINAL, name = "Muse", apkFileType = ApkFileType.APK_REQUIRED,
-    targets = listOf(AppTarget(version = "19.0.0.18.147", versionCode = 1062401822, minSdk = 29))
-)
 private val longPressCompatibility20 = Compatibility(
     packageName = ORIGINAL, name = "Muse", apkFileType = ApkFileType.APK_REQUIRED,
     targets = listOf(AppTarget(version = "20.0.0.10.143", versionCode = 1062501698, minSdk = 29))
@@ -251,20 +243,7 @@ private object HeaderButtonFingerprint : Fingerprint(
         "L", "Z", "L", "I", "I"
     )
 )
-private object IconSurfaceFingerprint : Fingerprint(
-    definingClass = "Lcom/facebook/aura/vds/compose/button/AuraElevatedButtonKt;",
-    name = "AuraElevatedIconSurface-7poYlZM",
-    returnType = "V",
-    parameters = listOf(
-        "L", "Ljava/lang/String;", "Lkotlin/jvm/functions/Function0;",
-        "L", "Z", "F",
-        "Lcom/facebook/aura/vds/compose/icons/AuraIconSize;",
-        "L", "L", "Z", "L", "I", "I"
-    )
-)
-// Compose mangling suffix changed on 20 (-FPnaZWo); name is matched exactly.
-// The 20 method also gained a Float param and a third trailing Int
-// (15 params; composer scope is parameter 11, not 10).
+// v20 surface method: 15 params, composer scope is parameter 11.
 private object IconSurfaceFingerprint20 : Fingerprint(
     definingClass = "Lcom/facebook/aura/vds/compose/button/AuraElevatedButtonKt;",
     name = "AuraElevatedIconSurface-FPnaZWo",
@@ -617,7 +596,7 @@ private fun BytecodePatchContext.applyLongPress() {
             Opcode.INVOKE_STATIC, 3, buttonRegister, onClickRegister, scopeRegister, 0, 0, maybeWrapRef))
     headerImpl.addInstruction(iconButtonCall + 1, BuilderInstruction11x(Opcode.MOVE_RESULT_OBJECT, onClickRegister))
 
-    val surface = (if (packageMetadata.versionName == "20.0.0.10.143") IconSurfaceFingerprint20 else IconSurfaceFingerprint).matchSingle()
+    val surface = IconSurfaceFingerprint20.matchSingle()
     val surfaceMethod = method(surface.originalClassDef.type, surface.originalMethod.id())
     val surfaceImpl = surfaceMethod.implementation!!
     val surfaceCall = surfaceImpl.instructions.indices.singleOrNull { index ->
@@ -630,11 +609,8 @@ private fun BytecodePatchContext.applyLongPress() {
     val modifierRegister = surfaceRegisters[0]
     val surfaceOnClickRegister = surfaceRegisters[4]
     val modifierType = surface.originalMethod.parameterTypes[3].toString()
-    // Composer scope is parameter 10 on 19 and earlier, 11 on 20
-    // (the 20 method gained a Float param before it).
-    val surfaceScopeType = surface.originalMethod.parameterTypes[
-        if (packageMetadata.versionName == "20.0.0.10.143") 11 else 10
-    ].toString()
+    // Composer scope is parameter 11 (a Float param precedes it).
+    val surfaceScopeType = surface.originalMethod.parameterTypes[11].toString()
     val surfaceScopeRegister = surfaceImpl.instructions.indices.firstNotNullOfOrNull { index ->
         val instruction = surfaceImpl.instructions[index]
         if (instruction.opcode == Opcode.INVOKE_INTERFACE &&
@@ -648,28 +624,6 @@ private fun BytecodePatchContext.applyLongPress() {
         move-result-object v$surfaceOnClickRegister
     """.trimIndent())
     println("Debug long-press added to the Side Panel menu; tap behavior remains delegated to the original callback.")
-}
-
-val museDebugLongPress = bytecodePatch(
-    name = "Debug settings long-press",
-    description = "Open Internal Settings by long-pressing the top-left menu button.",
-    default = true
-) {
-    compatibleWith(longPressCompatibility)
-    dependsOn(museMcDebug)
-    extendWith("muse/longpress18.dex")
-    execute { applyLongPress() }
-}
-
-val museDebugLongPress19 = bytecodePatch(
-    name = "Debug settings long-press",
-    description = "Open Internal Settings by long-pressing the top-left menu button.",
-    default = true
-) {
-    compatibleWith(longPressCompatibility19)
-    dependsOn(museMcDebug)
-    extendWith("muse/longpress19.dex")
-    execute { applyLongPress() }
 }
 
 val museDebugLongPress20 = bytecodePatch(
