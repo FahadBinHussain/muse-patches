@@ -44,6 +44,7 @@ public final class AutoApprove {
             currentPending = repository.getClass().getMethod("currentPendingApprovals");
             decide = findDecide(repository.getClass());
         } catch (Throwable error) {
+            INSTALLED.set(false);
             Log.e(TAG, "auto-approve NOT installed, repository shape changed: " + error);
             return;
         }
@@ -75,13 +76,57 @@ public final class AutoApprove {
     }
 
     private static Method findDecide(Class<?> type) throws NoSuchMethodException {
+        // Parameter count grows between app versions (11 in v19, 13 in
+        // v20): match by name and shape, never by exact count. The first
+        // three parameters are always approvalId/decisionKind/alwaysScope
+        // strings and the last one is the suspend Continuation.
         for (Method method : type.getMethods()) {
+            Class<?>[] params = method.getParameterTypes();
             if (method.getName().equals("decideApproval")
-                    && method.getParameterTypes().length == 7) {
+                    && params.length >= 7
+                    && params[0] == String.class
+                    && params[1] == String.class
+                    && params[2] == String.class) {
                 return method;
             }
         }
-        throw new NoSuchMethodException("decideApproval with 7 parameters");
+        throw new NoSuchMethodException("decideApproval(String,String,String,...)");
+    }
+
+    /**
+     * Fill decideApproval arguments by position and type so extra
+     * parameters in newer app versions (credential id, fill envelope,
+     * payment fields, ...) stay null instead of breaking the call:
+     * strings 1-3 are id/kind/scope, later strings null; the boolean is
+     * true; the first Long is the expected message revision, later
+     * Longs null; the last parameter gets the Continuation proxy.
+     */
+    private static Object[] decideArgs(Method decide, String approvalId,
+                                       String kind, String scope,
+                                       Long expectedRevision) {
+        Class<?>[] params = decide.getParameterTypes();
+        Object[] args = new Object[params.length];
+        int strings = 0;
+        int longs = 0;
+        for (int i = 0; i < params.length; i++) {
+            if (i == params.length - 1) {
+                args[i] = continuation(params[i]);
+            } else if (params[i] == String.class) {
+                strings++;
+                args[i] = strings == 1 ? approvalId
+                        : strings == 2 ? kind
+                        : strings == 3 ? scope
+                        : null;
+            } else if (params[i] == boolean.class || params[i] == Boolean.class) {
+                args[i] = Boolean.TRUE;
+            } else if (params[i] == Long.class || params[i] == long.class) {
+                longs++;
+                args[i] = longs == 1 ? expectedRevision : null;
+            } else {
+                args[i] = null;
+            }
+        }
+        return args;
     }
 
     private static void answer(Object repository, Method decide, Object approval) {
@@ -115,9 +160,8 @@ public final class AutoApprove {
             Long expectedRevision = revision instanceof Long ? (Long) revision : null;
             ANSWERED.put(approvalId, now);
             Log.i(TAG, "auto-approving " + approvalId + " with " + bestKind);
-            Class<?> continuationType = decide.getParameterTypes()[6];
-            decide.invoke(repository, approvalId, bestKind, bestScope, null,
-                    Boolean.TRUE, expectedRevision, continuation(continuationType));
+            decide.invoke(repository,
+                    decideArgs(decide, approvalId, bestKind, bestScope, expectedRevision));
         } catch (Throwable error) {
             Log.e(TAG, "auto-approve answer failed: " + error);
         }
