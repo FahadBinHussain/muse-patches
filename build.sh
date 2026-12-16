@@ -1,6 +1,6 @@
 set -euo pipefail
 cd "$(dirname "$0")"
-rm -rf build/classes build/dex build/resources build/jsonbridge build/crashclipboard
+rm -rf build/classes build/dex build/resources build/jsonbridge build/crashclipboard build/autoapprove
 mkdir -p .tools build/classes build/dex build/libs build/resources build/jsonbridge/classes build/jsonbridge/dex
 cp -R src/main/resources/. build/resources/
 fetch() {
@@ -41,20 +41,25 @@ javac --release 11 -cp .tools/android-4.1.1.4.jar -d build/crashclipboard/classe
 jar --create --file build/crashclipboard/crash.jar -C build/crashclipboard/classes .
 java -cp .tools/r8-9.1.31.jar com.android.tools.r8.D8 --release --min-api 29 --lib .tools/android-4.1.1.4.jar --lib "${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}" --output build/crashclipboard/dex build/crashclipboard/crash.jar
 cp build/crashclipboard/dex/classes.dex build/resources/muse/crashclipboard.dex
+mkdir -p build/autoapprove/classes build/autoapprove/dex
+javac --release 11 -cp .tools/android-4.1.1.4.jar -d build/autoapprove/classes tools/autoapprove/src/luvztroy/muse/autoapprove/AutoApprove.java
+jar --create --file build/autoapprove/autoapprove.jar -C build/autoapprove/classes .
+java -cp .tools/r8-9.1.31.jar com.android.tools.r8.D8 --release --min-api 29 --lib .tools/android-4.1.1.4.jar --lib "${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}" --output build/autoapprove/dex build/autoapprove/autoapprove.jar
+cp build/autoapprove/dex/classes.dex build/resources/muse/autoapprove.dex
 .tools/kotlin/kotlinc/bin/kotlinc src/main/kotlin -classpath "$RUNTIME" -jvm-target 11 -Xlambdas=class -d build/classes
 cat > build/MANIFEST.MF <<'EOF'
 Manifest-Version: 1.0
 Name: luvztroy patches
-Description: Clone, MC Debug, top-left menu long-press, Mobile Config JSON import/export, local trust and crash log clipboard
-Version: 1.3.3
+Description: Clone, MC Debug, top-left menu long-press, Mobile Config JSON import/export, local trust, crash log clipboard and auto-accept approvals
+Version: 1.3.4
 Patcher-Version: 2.0.0
 Author: luvztroy custom patches
 License: GPL-3.0-only
 
 EOF
-jar --create --file build/libs/muse-patches-1.3.3.mpp --manifest build/MANIFEST.MF -C build/classes . -C build/resources . -C . LICENSE -C . NOTICE
+jar --create --file build/libs/muse-patches-1.3.4.mpp --manifest build/MANIFEST.MF -C build/classes . -C build/resources . -C . LICENSE -C . NOTICE
 jar --create --file build/patch-classes.jar -C build/classes .
 java -cp .tools/r8-9.1.31.jar com.android.tools.r8.D8 --release --min-api 26 --lib .tools/android-4.1.1.4.jar --lib "${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}" --classpath "$RUNTIME" --output build/dex build/patch-classes.jar
-jar --update --file build/libs/muse-patches-1.3.3.mpp -C build/dex classes.dex
-java -jar "$RUNTIME" list-patches --patches build/libs/muse-patches-1.3.3.mpp -p -v
-sha256sum build/libs/muse-patches-1.3.3.mpp
+jar --update --file build/libs/muse-patches-1.3.4.mpp -C build/dex classes.dex
+java -jar "$RUNTIME" list-patches --patches build/libs/muse-patches-1.3.4.mpp -p -v
+sha256sum build/libs/muse-patches-1.3.4.mpp

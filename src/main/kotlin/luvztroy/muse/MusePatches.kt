@@ -267,6 +267,12 @@ private object ApplicationOnCreateFingerprint : Fingerprint(
     returnType = "V",
     parameters = emptyList()
 )
+private object PermissionsRepositoryStartFingerprint : Fingerprint(
+    definingClass = "Lcom/facebook/aura/gateway/HatchAgentPermissionsRepository;",
+    name = "start",
+    returnType = "V",
+    parameters = emptyList()
+)
 
 private object Resolved {
     lateinit var behavior: Behavior
@@ -555,6 +561,28 @@ val museCrashClipboard = bytecodePatch(
                     Opcode.INVOKE_STATIC_RANGE, thisRegister, 1, installRef))
             println("Crash clipboard installed in AuraApplication.onCreate.")
         }
+    }
+}
+
+val museAutoApprove = bytecodePatch(
+    name = "Auto-accept connection approvals",
+    description = "Answer approval cards automatically with the most persistent allow option. Never denies.",
+    default = true
+) {
+    compatibleWith(museCompatibility)
+    extendWith("muse/autoapprove.dex")
+    execute {
+        requireInput(packageMetadata)
+        val start = PermissionsRepositoryStartFingerprint.matchSingle()
+        val target = method(start.originalClassDef.type, start.originalMethod.id())
+        val thisRegister = target.implementation!!.registerCount - 1
+        val installRef = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
+            "Lluvztroy/muse/autoapprove/AutoApprove;", "install",
+            listOf("Ljava/lang/Object;"), "V")
+        target.implementation!!.addInstruction(0,
+            com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
+                Opcode.INVOKE_STATIC_RANGE, thisRegister, 1, installRef))
+        println("Auto-approve watcher installed in HatchAgentPermissionsRepository.start.")
     }
 }
 
