@@ -67,8 +67,10 @@ private val identityKeys by lazy {
 private fun identity(value: String?): String? =
     if (value in identityKeys) clonePackage + value!!.removePrefix(ORIGINAL) else null
 private fun Method.id() = name + "(" + parameterTypes.joinToString("") + ")" + returnType
-private fun requireInput(metadata: PackageMetadata) {
+private fun requireInput(metadata: PackageMetadata, allowV21: Boolean = false) {
     if (metadata.packageName != ORIGINAL || !(
+        allowV21 &&
+        metadata.versionName == "21.0.0.9.138" && metadata.versionCode == "1062601612" ||
         metadata.versionName == "13.0.0.4.159" && metadata.versionCode == "1061801514" ||
         metadata.versionName == "14.0.0.4.149" && metadata.versionCode == "1061901406" ||
         metadata.versionName == "15.0.0.3.156" && metadata.versionCode == "1062001464" ||
@@ -93,6 +95,15 @@ private val museCompatibility = Compatibility(
         AppTarget(version = "19.0.0.18.147", versionCode = 1062401822, minSdk = 29),
         AppTarget(version = "20.0.0.10.143", versionCode = 1062501698, minSdk = 29)
     )
+)
+// v21 renamed/obfuscated the internal names the other patches rely on
+// (HatchUtil, MC Debug screen, header button are gone), so only the
+// auto-accept patch claims v21; the rest stay capped at v20 and Morphe
+// excludes them on v21 instead of failing mid-patch.
+private val autoApproveCompatibility = Compatibility(
+    packageName = ORIGINAL, name = "Muse", apkFileType = ApkFileType.APK_REQUIRED,
+    targets = museCompatibility.targets +
+        AppTarget(version = "21.0.0.9.138", versionCode = 1062601612, minSdk = 29)
 )
 private val longPressCompatibility20 = Compatibility(
     packageName = ORIGINAL, name = "Muse", apkFileType = ApkFileType.APK_REQUIRED,
@@ -272,6 +283,15 @@ private object PermissionsRepositoryStartFingerprint : Fingerprint(
     name = "start",
     returnType = "V",
     parameters = emptyList()
+)
+// v21: repository method names are obfuscated (start -> A0B, only called
+// internally), so hook the constructor instead; install() rebinds on
+// every new instance and the watcher tolerates early polls.
+private object PermissionsRepositoryInitFingerprint21 : Fingerprint(
+    definingClass = "Lcom/facebook/aura/gateway/HatchAgentPermissionsRepository;",
+    name = "<init>",
+    returnType = "V",
+    parameters = listOf("L")
 )
 
 private object Resolved {
@@ -569,20 +589,24 @@ val museAutoApprove = bytecodePatch(
     description = "Answer approval cards automatically with the most persistent allow option. Never denies.",
     default = true
 ) {
-    compatibleWith(museCompatibility)
+    compatibleWith(autoApproveCompatibility)
     extendWith("muse/autoapprove.dex")
     execute {
-        requireInput(packageMetadata)
-        val start = PermissionsRepositoryStartFingerprint.matchSingle()
+        requireInput(packageMetadata, allowV21 = true)
+        val isV21 = packageMetadata.versionName == "21.0.0.9.138"
+        val start = if (isV21) PermissionsRepositoryInitFingerprint21.matchSingle()
+            else PermissionsRepositoryStartFingerprint.matchSingle()
         val target = method(start.originalClassDef.type, start.originalMethod.id())
-        val thisRegister = target.implementation!!.registerCount - 1
+        // Constructor params sit after `this`: this = count - 2 on v21,
+        // count - 1 for the no-arg start() on older versions.
+        val thisRegister = target.implementation!!.registerCount - if (isV21) 2 else 1
         val installRef = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
             "Lluvztroy/muse/autoapprove/AutoApprove;", "install",
             listOf("Ljava/lang/Object;"), "V")
         target.implementation!!.addInstruction(0,
             com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
                 Opcode.INVOKE_STATIC_RANGE, thisRegister, 1, installRef))
-        println("Auto-approve watcher installed in HatchAgentPermissionsRepository.start.")
+        println("Auto-approve watcher installed in HatchAgentPermissionsRepository." + if (isV21) "<init> (v21)" else "start")
     }
 }
 

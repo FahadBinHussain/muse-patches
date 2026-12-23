@@ -41,6 +41,13 @@ public final class AutoApprove {
     private static volatile Object currentRepository;
     private static volatile Method currentPendingMethod;
     private static volatile Method currentDecideMethod;
+    // v21 obfuscated every repository/member name. Verified against the
+    // real 21.0.0.9.138 APK (Meta-signed, versionCode 1062601612):
+    // pending = A0O()ArrayList of LX/6Kr (A0L approvalId, A0J revision,
+    // A0d decisionOptions list of LX/5Yp: A01 kind, A00 alwaysScope);
+    // decide = static A02(SplitFill, repository, Long revision,
+    // Long, approvalId, kind, scope, String x5, Continuation).
+    private static volatile boolean v21Shape;
     private static final Map<String, Long> ANSWERED = new ConcurrentHashMap<>();
 
     private AutoApprove() {
@@ -50,8 +57,18 @@ public final class AutoApprove {
     public static void install(final Object repository) {
         if (repository == null) return;
         try {
-            Method pending = repository.getClass().getMethod("currentPendingApprovals");
-            Method decide = findDecide(repository.getClass());
+            Method pending;
+            Method decide;
+            boolean v21 = false;
+            try {
+                pending = repository.getClass().getMethod("currentPendingApprovals");
+                decide = findDecide(repository.getClass());
+            } catch (NoSuchMethodException named) {
+                pending = findPending21(repository.getClass());
+                decide = findDecide21(repository.getClass());
+                v21 = true;
+            }
+            v21Shape = v21;
             boolean rebound = currentRepository != repository;
             currentRepository = repository;
             currentPendingMethod = pending;
@@ -117,6 +134,30 @@ public final class AutoApprove {
         }
     }
 
+    private static Method findPending21(Class<?> type) throws NoSuchMethodException {
+        Method m = type.getMethod("A0O");
+        if (m.getReturnType() != java.util.ArrayList.class
+                || m.getParameterTypes().length != 0) {
+            throw new NoSuchMethodException("A0O()ArrayList shape mismatch");
+        }
+        return m;
+    }
+
+    private static Method findDecide21(Class<?> type) throws NoSuchMethodException {
+        for (Method method : type.getMethods()) {
+            Class<?>[] params = method.getParameterTypes();
+            if (method.getName().equals("A02") && params.length == 13
+                    && params[1] == type
+                    && params[2] == Long.class && params[3] == Long.class
+                    && params[4] == String.class && params[5] == String.class
+                    && params[6] == String.class && params[7] == String.class
+                    && params[11] == String.class) {
+                return method;
+            }
+        }
+        throw new NoSuchMethodException("A02(SplitFill,repo,Long,Long,String x8,Continuation)");
+    }
+
     private static String asString(Object value) {
         return value == null ? null : value.toString();
     }
@@ -177,13 +218,14 @@ public final class AutoApprove {
 
     private static void answer(Object repository, Method decide, Object approval) {
         try {
-            String approvalId = asString(field(approval, "approvalId"));
+            boolean v21 = v21Shape;
+            String approvalId = asString(field(approval, v21 ? "A0L" : "approvalId"));
             if (approvalId == null) return;
             Long last = ANSWERED.get(approvalId);
             long now = System.currentTimeMillis();
             if (last != null && now - last < RETRY_AFTER_MS) return;
 
-            List<Object> options = asList(field(approval, "decisionOptions"));
+            List<Object> options = asList(field(approval, v21 ? "A0d" : "decisionOptions"));
             if (options.isEmpty()) {
                 Log.e(TAG, "auto-approve: card " + approvalId + " has no decisionOptions");
                 return;
@@ -192,12 +234,12 @@ public final class AutoApprove {
             String bestScope = null;
             int bestRank = -1;
             for (Object option : options) {
-                String kind = asString(field(option, "kind"));
+                String kind = asString(field(option, v21 ? "A01" : "kind"));
                 int rank = rankKind(kind);
                 if (rank > bestRank) {
                     bestRank = rank;
                     bestKind = kind;
-                    bestScope = asString(field(option, "alwaysScope"));
+                    bestScope = asString(field(option, v21 ? "A00" : "alwaysScope"));
                 }
             }
             // No allow option on this card (deny-only, or a card type with
@@ -208,13 +250,21 @@ public final class AutoApprove {
                 return;
             }
 
-            Object revision = field(approval, "messageRevision");
+            Object revision = field(approval, v21 ? "A0J" : "messageRevision");
             Long expectedRevision = revision instanceof Long ? (Long) revision : null;
             ANSWERED.put(approvalId, now);
             Log.i(TAG, "auto-approving " + approvalId + " with " + bestKind);
             try {
-                decide.invoke(repository,
-                        decideArgs(decide, approvalId, bestKind, bestScope, expectedRevision));
+                if (v21) {
+                    Class<?>[] params = decide.getParameterTypes();
+                    decide.invoke(null, null, repository, expectedRevision, null,
+                            approvalId, bestKind, bestScope,
+                            null, null, null, null, null,
+                            continuation(params[params.length - 1]));
+                } else {
+                    decide.invoke(repository,
+                            decideArgs(decide, approvalId, bestKind, bestScope, expectedRevision));
+                }
             } catch (Throwable error) {
                 // Do not block the retry window on a synchronous failure.
                 ANSWERED.remove(approvalId);
