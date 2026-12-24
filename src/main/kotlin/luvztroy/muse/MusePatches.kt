@@ -39,12 +39,29 @@ import org.w3c.dom.Element
 private const val ORIGINAL = "com.facebook.aura"
 private const val DEFAULT_PACKAGE = "com.facebook.aura.mcdebug"
 private const val DEFAULT_APP_NAME = "Muse"
+// Android package segments must start with a letter, so a natural second-clone
+// name like com.facebook.aura.2 is not a valid package. Normalize instead of
+// rejecting: a trailing numeric segment becomes clone<N>
+// (com.facebook.aura.2 -> com.facebook.aura.clone2) and any other
+// digit-starting segment gets a c prefix.
+private fun normalizePackage(value: String): String {
+    val segments = value.split(".")
+    return segments.mapIndexed { index, segment ->
+        when {
+            segment.isEmpty() || segment[0].isLetter() -> segment
+            index == segments.lastIndex && segment.all { it.isDigit() } -> "clone$segment"
+            else -> "c$segment"
+        }
+    }.joinToString(".")
+}
 private val packageNameOption = stringOption(
     key = "packageName", default = DEFAULT_PACKAGE, title = "Package name",
-    description = "Unique app ID, different from com.facebook.aura.",
+    description = "Unique app ID, different from com.facebook.aura. " +
+        "A trailing number is normalized, e.g. com.facebook.aura.2 installs as com.facebook.aura.clone2.",
     required = true,
-    validator = { value -> value != null && value != ORIGINAL && value.length <= 160 &&
-        Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+").matches(value) }
+    validator = { value -> value != null && value.length <= 160 &&
+        normalizePackage(value) != ORIGINAL &&
+        Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+").matches(normalizePackage(value)) }
 )
 private val appNameOption = stringOption(
     key = "appName", default = DEFAULT_APP_NAME, title = "App name",
@@ -53,7 +70,7 @@ private val appNameOption = stringOption(
     validator = { value -> value != null && value.isNotBlank() && value.length <= 80 &&
         value == value.trim() && value.none { it.code < 32 || it.code == 127 } }
 )
-private val clonePackage get() = packageNameOption.value!!
+private val clonePackage get() = normalizePackage(packageNameOption.value!!)
 private val cloneAppName get() = appNameOption.value!!
 private const val ANDROID = "http://schemas.android.com/apk/res/android"
 private object Assets

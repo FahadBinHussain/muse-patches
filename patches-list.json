@@ -1,5 +1,5 @@
 {
-  "version": "1.3.7",
+  "version": "1.3.8",
   "patches": [
     {
       "name": "Auto-accept connection approvals",
@@ -743,7 +743,7 @@
         {
           "key": "packageName",
           "title": "Package name",
-          "description": "Unique app ID, different from com.facebook.aura.",
+          "description": "Unique app ID, different from com.facebook.aura. A trailing number is normalized, e.g. com.facebook.aura.2 installs as com.facebook.aura.clone2.",
           "required": true,
           "type": "kotlin.String",
           "default": "com.facebook.aura.mcdebug",
