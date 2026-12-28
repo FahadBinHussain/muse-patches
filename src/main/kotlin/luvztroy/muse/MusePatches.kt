@@ -799,7 +799,23 @@ private fun buildMuseLocalTrust() = bytecodePatch(
             }
 
             val ownApp = Resolved.ownAppCaller!!
-            ownApp.method.returnEarly()
+            // Caller-identity validation: relax every check except the null
+            // identity one. Stock throws SecurityException on a null identity
+            // and callers rely on it: AuraDeeplinkHandlerActivity catches that
+            // SecurityException around the identity lookup, so returning early
+            // unconditionally let a null identity through and the handler then
+            // dereferenced identity.A03 (package names) -> NPE when a Muse
+            // link was opened into the clone. Keep the null throw, skip the rest.
+            // (backported from upstream luvztroy/muse-patches 0bab384, bundle 1.3.9)
+            ownApp.method.addInstructions(0, """
+                if-nez p1, :identity_ok
+                new-instance v0, Ljava/lang/SecurityException;
+                const-string v1, "Invalid Caller Identity (null)"
+                invoke-direct {v0, v1}, Ljava/lang/SecurityException;-><init>(Ljava/lang/String;)V
+                throw v0
+                :identity_ok
+                return-void
+            """.trimIndent())
             if (behavior.ownAppExtra) {
                 classMethod(ownApp) {
                     it.parameterTypes.map { p -> p.toString() } == listOf(
