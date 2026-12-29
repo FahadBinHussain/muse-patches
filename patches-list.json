@@ -1,5 +1,5 @@
 {
-  "version": "1.4.0",
+  "version": "1.4.1",
   "patches": [
     {
       "name": "Auto-accept connection approvals",
@@ -247,6 +247,30 @@
                 "ARMEABI_V7A": 1062501698,
                 "X86_64": 1062501698,
                 "X86": 1062501698
+              },
+              "isExperimental": false,
+              "minSdk": 29,
+              "description": null
+            },
+            {
+              "version": "21.0.0.9.138",
+              "versionCodes": {
+                "ARM64_V8A": 1062601612,
+                "ARMEABI_V7A": 1062601612,
+                "X86_64": 1062601612,
+                "X86": 1062601612
+              },
+              "isExperimental": false,
+              "minSdk": 29,
+              "description": null
+            },
+            {
+              "version": "21.0.0.28.138",
+              "versionCodes": {
+                "ARM64_V8A": 1062601821,
+                "ARMEABI_V7A": 1062601821,
+                "X86_64": 1062601821,
+                "X86": 1062601821
               },
               "isExperimental": false,
               "minSdk": 29,

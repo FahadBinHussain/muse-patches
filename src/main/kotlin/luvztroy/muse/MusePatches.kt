@@ -115,9 +115,11 @@ private val museCompatibility = Compatibility(
     )
 )
 // v21 renamed/obfuscated the internal names the other patches rely on
-// (HatchUtil, MC Debug screen, header button are gone), so only the
-// auto-accept patch claims v21; the rest stay capped at v20 and Morphe
-// excludes them on v21 instead of failing mid-patch.
+// (HatchUtil, MC Debug screen, header button are gone), so only patches
+// whose hooks survive claim v21: auto-accept (permissions repository)
+// and copy crash log (AuraApplication.onCreate, verified present in
+// 21.0.0.28.138 dex; no attachBaseContext override there, so the
+// onCreate fallback installs it). The rest stay capped at v20.
 private val autoApproveCompatibility = Compatibility(
     packageName = ORIGINAL, name = "Muse", apkFileType = ApkFileType.APK_REQUIRED,
     targets = museCompatibility.targets +
@@ -576,10 +578,10 @@ val museCrashClipboard = bytecodePatch(
     description = "Copies the crash log to the clipboard when the app crashes.",
     default = true
 ) {
-    compatibleWith(museCompatibility)
+    compatibleWith(autoApproveCompatibility)
     extendWith("muse/crashclipboard.dex")
     execute {
-        requireInput(packageMetadata)
+        requireInput(packageMetadata, allowV21 = true)
         val installRef = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
             "Lluvztroy/muse/crash/CrashClipboard;", "install",
             listOf("Landroid/content/Context;"), "V")
