@@ -76,6 +76,7 @@ public final class AutoApproveSettings {
 
     private static volatile Context appContext;
     private static WeakReference<Activity> currentActivity;
+    private static volatile long lastSettingsSeenMs;
     private static final Handler HANDLER = new Handler(Looper.getMainLooper());
 
     private AutoApproveSettings() {
@@ -150,19 +151,31 @@ public final class AutoApproveSettings {
         if (activity == null || activity.isFinishing()) return;
         View decor = activity.getWindow().getDecorView();
         View existing = decor.findViewById(ROW_ID);
-        boolean inSettings = looksLikeSettings(decor);
+        boolean detected = looksLikeSettings(decor);
+        if (detected) lastSettingsSeenMs = System.currentTimeMillis();
+        // Sticky for 12s after last detection: scrolling the settings
+        // list moves the labels off screen, and removing the row then
+        // made it effectively invisible (reported on 21.0.0.28.138).
+        boolean inSettings = detected
+                || (existing != null
+                    && System.currentTimeMillis() - lastSettingsSeenMs < 12000L);
         if (inSettings && existing == null && decor instanceof ViewGroup) {
             Button row = new Button(activity);
             row.setId(ROW_ID);
             row.setText("Auto-approve approvals");
             row.setAllCaps(false);
+            row.setTextSize(16f);
+            row.setTextColor(0xFFFFFFFF);
+            row.setBackgroundColor(0xFF1F6FEB);
             row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
             row.setPadding(48, 36, 48, 36);
             FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             params.gravity = Gravity.BOTTOM;
-            params.bottomMargin = 96;
+            params.bottomMargin = 180;
+            params.leftMargin = 32;
+            params.rightMargin = 32;
             row.setLayoutParams(params);
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -170,27 +183,76 @@ public final class AutoApproveSettings {
                 }
             });
             ((ViewGroup) decor).addView(row);
+            row.bringToFront();
             Log.i(TAG, "auto-approve settings row injected");
         } else if (!inSettings && existing != null && existing.getParent() instanceof ViewGroup) {
             ((ViewGroup) existing.getParent()).removeView(existing);
+            Log.i(TAG, "auto-approve settings row removed");
+        } else if (inSettings && existing != null) {
+            existing.bringToFront();
         }
+    }
+
+    // Labels from the .28 settings navigation keys / string resources:
+    // Permissions, Notifications, AppAppearance, Wallet, DataPrivacy,
+    // ManageAccount, Model, Channels, Biometrics, DefaultAssistant,
+    // HelpSupport, LegalSafety, Status, WhatsApp/Telegram/Messenger.
+    // The old check needed 3 of only 7 labels visible at once, which
+    // a scrollable settings list does not guarantee.
+    private static final String[] SETTINGS_LABELS = {
+        "Permissions", "Notifications", "Appearance", "Wallet",
+        "Privacy", "Account", "Model", "Channels", "Biometrics",
+        "Default assistant", "Help", "Legal", "Safety", "Status",
+        "WhatsApp", "Telegram", "Messenger", "Subscription",
+        "Connectors", "Devices", "Voice", "Language", "About"
+    };
+
+    static boolean isSettingsTextSet(Set<String> texts) {
+        boolean hasTitle = false;
+        int hits = 0;
+        for (String text : texts) {
+            if (text == null) continue;
+            String trimmed = text.trim();
+            if (trimmed.equals("Settings")) hasTitle = true;
+        }
+        for (String label : SETTINGS_LABELS) {
+            for (String text : texts) {
+                if (text != null && text.contains(label)
+                        && !text.contains("Auto-approve")) { hits++; break; }
+            }
+        }
+        return (hasTitle && hits >= 1) || hits >= 3;
     }
 
     private static boolean looksLikeSettings(View decor) {
         Set<String> texts = new HashSet<>();
         AccessibilityNodeInfo root = decor.createAccessibilityNodeInfo();
-        if (root == null) return false;
-        collectTexts(root, texts, 0);
-        root.recycle();
-        String[] labels = {"Permissions", "Notifications", "Appearance",
-                "Wallet", "Privacy", "Account", "Model"};
-        int hits = 0;
-        for (String label : labels) {
-            for (String text : texts) {
-                if (text != null && text.contains(label)) { hits++; break; }
+        if (root != null) {
+            collectTexts(root, texts, 0);
+            root.recycle();
+        }
+        collectViewTexts(decor, texts, 0);
+        boolean result = isSettingsTextSet(texts);
+        if (result) {
+            Log.i(TAG, "settings screen detected, texts=" + texts.size());
+        }
+        return result;
+    }
+
+    private static void collectViewTexts(View view, Set<String> out, int depth) {
+        if (view == null || depth > 24 || out.size() > 400) return;
+        if (view instanceof android.widget.TextView) {
+            CharSequence text = ((android.widget.TextView) view).getText();
+            if (text != null) out.add(text.toString());
+        }
+        CharSequence desc = view.getContentDescription();
+        if (desc != null) out.add(desc.toString());
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectViewTexts(group.getChildAt(i), out, depth + 1);
             }
         }
-        return hits >= 3;
     }
 
     private static void collectTexts(AccessibilityNodeInfo node, Set<String> out, int depth) {
