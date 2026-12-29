@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Real patched-app run on a CI emulator. Captures screenshots, view
+# hierarchy dumps and logcat at each step into evidence/.
+set -u
+cd "$(dirname "$0")/.."
+mkdir -p evidence
+PKG=com.facebook.aura
+
+adb wait-for-device
+adb shell getprop ro.build.version.release
+adb shell getprop ro.product.cpu.abi
+
+echo "=== install patched apk ==="
+adb install -r evidence/muse-patched.apk 2>&1 | tee evidence/install.txt
+adb shell dumpsys package "$PKG" | grep -E "versionName|versionCode|primaryCpuAbi" | head -5
+
+shot() {
+  local name="$1"
+  adb exec-out screencap -p > "evidence/$name.png" || true
+  adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/window_dump.xml "evidence/$name.xml" >/dev/null 2>&1 || true
+  echo "captured $name"
+}
+
+adb shell settings put global hide_error_dialogs 1 || true
+adb logcat -c || true
+
+echo "=== launch main activity ==="
+adb shell am start -n "$PKG/com.facebook.aura.main.AuraMainActivity" || true
+sleep 20
+shot 01-launch
+
+echo "=== deeplink hatch://settings ==="
+adb shell am start -a android.intent.action.VIEW -d "hatch://settings" "$PKG" || true
+sleep 15
+shot 02-settings-deeplink
+
+echo "=== dismiss any ANR dialog, then tap settings gear ==="
+adb shell input tap 540 1359 || true
+sleep 3
+adb shell input tap 972 210 || true
+sleep 8
+shot 02b-settings-gear
+
+echo "=== scroll settings ==="
+adb shell input swipe 540 1800 540 700 400 || true
+sleep 4
+shot 03-settings-scrolled
+adb shell input swipe 540 1800 540 700 400 || true
+sleep 4
+shot 04-settings-scrolled2
+
+echo "=== logcat ==="
+adb logcat -d > evidence/logcat.txt || true
+grep -i "MuseAutoApprove" evidence/logcat.txt || echo "NO MuseAutoApprove log lines"
+grep -iE "FATAL EXCEPTION|AndroidRuntime" evidence/logcat.txt | head -20 || true
+ls -la evidence/

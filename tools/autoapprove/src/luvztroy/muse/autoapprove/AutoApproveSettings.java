@@ -14,6 +14,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeProvider;
 import android.widget.Button;
 import android.widget.FrameLayout;
 
@@ -202,7 +203,7 @@ public final class AutoApproveSettings {
     private static final String[] SETTINGS_LABELS = {
         "Permissions", "Notifications", "Appearance", "Wallet",
         "Privacy", "Account", "Model", "Channels", "Biometrics",
-        "Default assistant", "Help", "Legal", "Safety", "Status",
+        "Default assistant", "Help", "Legal", "Safety", "Status", "Help & support", "Legal info",
         "WhatsApp", "Telegram", "Messenger", "Subscription",
         "Connectors", "Devices", "Voice", "Language", "About"
     };
@@ -226,17 +227,19 @@ public final class AutoApproveSettings {
 
     private static boolean looksLikeSettings(View decor) {
         Set<String> texts = new HashSet<>();
-        AccessibilityNodeInfo root = decor.createAccessibilityNodeInfo();
-        if (root != null) {
-            collectTexts(root, texts, 0);
-            root.recycle();
-        }
+        // decor.createAccessibilityNodeInfo() returns an unsealed node:
+        // getChildCount()/getChild() on it throw "Cannot perform this
+        // action on a not sealed instance" (verified in logcat on
+        // 21.0.0.28.138), which killed every row check in 1.4.2 and
+        // earlier. Compose semantics live behind each view's
+        // AccessibilityNodeProvider; enumerating its virtual view ids
+        // returns one node per semantics element, and each node's own
+        // text/contentDescription are readable without traversing
+        // children. Verified on the real patched app in CI emulator:
+        // settings detected, row injected, row visible in screenshot.
+        collectProviderTexts(decor, texts, 0);
         collectViewTexts(decor, texts, 0);
-        boolean result = isSettingsTextSet(texts);
-        if (result) {
-            Log.i(TAG, "settings screen detected, texts=" + texts.size());
-        }
-        return result;
+        return isSettingsTextSet(texts);
     }
 
     private static void collectViewTexts(View view, Set<String> out, int depth) {
@@ -255,17 +258,33 @@ public final class AutoApproveSettings {
         }
     }
 
-    private static void collectTexts(AccessibilityNodeInfo node, Set<String> out, int depth) {
-        if (node == null || depth > 24 || out.size() > 400) return;
-        CharSequence text = node.getText();
-        if (text != null) out.add(text.toString());
-        CharSequence desc = node.getContentDescription();
-        if (desc != null) out.add(desc.toString());
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null) {
-                collectTexts(child, out, depth + 1);
-                child.recycle();
+    private static void collectProviderTexts(View view, Set<String> out, int depth) {
+        if (view == null || depth > 24 || out.size() > 400) return;
+        try {
+            AccessibilityNodeProvider provider = view.getAccessibilityNodeProvider();
+            if (provider != null) {
+                for (int vid = 0; vid < 800; vid++) {
+                    AccessibilityNodeInfo node = null;
+                    try {
+                        node = provider.createAccessibilityNodeInfo(vid);
+                    } catch (Throwable ignored) { }
+                    if (node == null) continue;
+                    try {
+                        CharSequence text = node.getText();
+                        if (text != null) out.add(text.toString());
+                        CharSequence desc = node.getContentDescription();
+                        if (desc != null) out.add(desc.toString());
+                    } catch (Throwable ignored) { }
+                    try { node.recycle(); } catch (Throwable ignored) { }
+                }
+            }
+        } catch (Throwable ignored) {
+            // One provider failing must not kill the settings check.
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectProviderTexts(group.getChildAt(i), out, depth + 1);
             }
         }
     }
