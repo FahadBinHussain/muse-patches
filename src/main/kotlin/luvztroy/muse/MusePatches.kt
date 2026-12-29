@@ -86,8 +86,9 @@ private fun identity(value: String?): String? =
 private fun Method.id() = name + "(" + parameterTypes.joinToString("") + ")" + returnType
 private fun requireInput(metadata: PackageMetadata, allowV21: Boolean = false) {
     if (metadata.packageName != ORIGINAL || !(
-        allowV21 &&
+        allowV21 && (
         metadata.versionName == "21.0.0.9.138" && metadata.versionCode == "1062601612" ||
+        metadata.versionName == "21.0.0.28.138" && metadata.versionCode == "1062601821") ||
         metadata.versionName == "13.0.0.4.159" && metadata.versionCode == "1061801514" ||
         metadata.versionName == "14.0.0.4.149" && metadata.versionCode == "1061901406" ||
         metadata.versionName == "15.0.0.3.156" && metadata.versionCode == "1062001464" ||
@@ -120,7 +121,8 @@ private val museCompatibility = Compatibility(
 private val autoApproveCompatibility = Compatibility(
     packageName = ORIGINAL, name = "Muse", apkFileType = ApkFileType.APK_REQUIRED,
     targets = museCompatibility.targets +
-        AppTarget(version = "21.0.0.9.138", versionCode = 1062601612, minSdk = 29)
+        AppTarget(version = "21.0.0.9.138", versionCode = 1062601612, minSdk = 29) +
+        AppTarget(version = "21.0.0.28.138", versionCode = 1062601821, minSdk = 29)
 )
 private val longPressCompatibility20 = Compatibility(
     packageName = ORIGINAL, name = "Muse", apkFileType = ApkFileType.APK_REQUIRED,
@@ -603,14 +605,14 @@ val museCrashClipboard = bytecodePatch(
 
 val museAutoApprove = bytecodePatch(
     name = "Auto-accept connection approvals",
-    description = "Answer approval cards automatically with the most persistent allow option. Never denies.",
+    description = "Answer approval cards automatically with the most persistent allow option. Never denies. Per-kind toggles in Settings > Auto-approve approvals.",
     default = true
 ) {
     compatibleWith(autoApproveCompatibility)
     extendWith("muse/autoapprove.dex")
     execute {
         requireInput(packageMetadata, allowV21 = true)
-        val isV21 = packageMetadata.versionName == "21.0.0.9.138"
+        val isV21 = packageMetadata.versionName?.startsWith("21.") == true
         val start = if (isV21) PermissionsRepositoryInitFingerprint21.matchSingle()
             else PermissionsRepositoryStartFingerprint.matchSingle()
         val target = method(start.originalClassDef.type, start.originalMethod.id())
@@ -624,6 +626,17 @@ val museAutoApprove = bytecodePatch(
             com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
                 Opcode.INVOKE_STATIC_RANGE, thisRegister, 1, installRef))
         println("Auto-approve watcher installed in HatchAgentPermissionsRepository." + if (isV21) "<init> (v21)" else "start")
+        // Settings row + per-kind toggles need an application context.
+        val onCreate = ApplicationOnCreateFingerprint.matchSingle()
+        val appTarget = method(onCreate.originalClassDef.type, onCreate.originalMethod.id())
+        val appThis = appTarget.implementation!!.registerCount - 1
+        val initRef = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
+            "Lluvztroy/muse/autoapprove/AutoApproveSettings;", "init",
+            listOf("Landroid/content/Context;"), "V")
+        appTarget.implementation!!.addInstruction(0,
+            com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
+                Opcode.INVOKE_STATIC_RANGE, appThis, 1, initRef))
+        println("Auto-approve settings initialised in AuraApplication.onCreate.")
     }
 }
 

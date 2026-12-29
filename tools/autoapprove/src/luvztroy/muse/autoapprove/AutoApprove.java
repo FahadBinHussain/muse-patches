@@ -221,6 +221,27 @@ public final class AutoApprove {
             boolean v21 = v21Shape;
             String approvalId = asString(field(approval, v21 ? "A0L" : "approvalId"));
             if (approvalId == null) return;
+            // Per-kind toggle: v21 approval item LX/6mr field A01 is the
+            // kind enum (LX/6nZ) with a wireValue string, verified on
+            // 21.0.0.28.138. Older versions have no verified kind field,
+            // so they fall under the "unknown" toggle.
+            String wireKind = null;
+            if (v21) {
+                try {
+                    Object kindEnum = field(approval, "A01");
+                    if (kindEnum != null) wireKind = asString(field(kindEnum, "wireValue"));
+                } catch (Throwable error) {
+                    Log.e(TAG, "auto-approve: kind field unreadable: " + error);
+                }
+            }
+            if (!AutoApproveSettings.isEnabled(wireKind)) {
+                Log.i(TAG, "auto-approve: leaving card " + approvalId
+                        + " for user, kind=" + wireKind
+                        + (AutoApproveSettings.isNever(wireKind)
+                                ? " (checkout/purchase, not auto-approvable)"
+                                : " (toggle off)"));
+                return;
+            }
             Long last = ANSWERED.get(approvalId);
             long now = System.currentTimeMillis();
             if (last != null && now - last < RETRY_AFTER_MS) return;
