@@ -34,7 +34,7 @@ jobs:
             --dir evidence
           sha256sum evidence/muse-21.0.0.28.138.apk
 
-      - name: patch apk with auto-accept and copy crash log only
+      - name: patch apk with auto-accept, copy crash log and phone browser engine
         run: |
           java -jar .tools/morphe-desktop-1.19.0-all.jar patch \
             -p build/libs/muse-patches-*.mpp \
@@ -42,6 +42,7 @@ jobs:
             --exclusive \
             -e "Auto-accept connection approvals" \
             -e "Copy crash log" \
+            -e "Phone browser engine" \
             evidence/muse-21.0.0.28.138.apk 2>&1 | tee evidence/patch.log
           ls -la evidence/
 

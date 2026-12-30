@@ -739,6 +739,86 @@ val museJsonFlags = bytecodePatch(
     }
 }
 
+// Phone browser engine (21.0.0.28.138 only): the local-browser native
+// engine ships as a downloadable Voltron split, and Play SplitInstall
+// refuses deferred installs for patched/sideloaded builds, so the phone
+// browser never registers (eligibility engine_not_installed). Bundle
+// the engine .so (sha256 d5a7e542cf19b093b733835b73163101b8095a62c5
+// 08b6163ef33c9ea5f7dabe, verified against
+// assets/app_modules/contents/browser_engine.json) into lib/, declare
+// browser_engine built_in in app_modules.json, and report the split as
+// present. The built-in loader only opens assets/browser_engine/
+// libs.txt (existence check, contents not parsed on that path).
+private val phoneBrowserCompatibility = Compatibility(
+    packageName = ORIGINAL, name = "Muse", apkFileType = ApkFileType.APK_REQUIRED,
+    targets = listOf(AppTarget(version = "21.0.0.28.138", versionCode = 1062601821, minSdk = 29))
+)
+private fun requirePhoneBrowserInput(metadata: PackageMetadata) {
+    if (metadata.packageName != ORIGINAL ||
+        metadata.versionName != "21.0.0.28.138" ||
+        metadata.versionCode != "1062601821") {
+        throw PatchException("Phone browser engine requires Muse 21.0.0.28.138 (1062601821) exactly.")
+    }
+}
+private val musePhoneBrowserResources = rawResourcePatch {
+    execute {
+        requirePhoneBrowserInput(packageMetadata)
+        val so = get("lib/arm64-v8a/libhatch_browser_core_uniffi.so", true)
+        so.parentFile.mkdirs()
+        asset("browser_engine/libhatch_browser_core_uniffi.so").use { input ->
+            so.outputStream().use { output -> input.copyTo(output) }
+        }
+        val libs = get("assets/browser_engine/libs.txt", true)
+        libs.parentFile.mkdirs()
+        asset("browser_engine/libs.txt").use { input ->
+            libs.outputStream().use { output -> input.copyTo(output) }
+        }
+        val modulesFile = get("assets/app_modules.json")
+        val original = modulesFile.readText()
+        if (original.split("\"browser_engine\"").size != 2) {
+            throw PatchException("Expected exactly one browser_engine entry in app_modules.json")
+        }
+        val entry = Regex("""\{[^{}]*"name"\s*:\s*"browser_engine"[^{}]*\},?\s*""")
+        val withoutDownloadable = entry.replace(original, "")
+        if (withoutDownloadable == original || withoutDownloadable.contains("\"browser_engine\"")) {
+            throw PatchException("Could not remove downloadable browser_engine entry")
+        }
+        val builtIn = Regex(""""built_in"\s*:\s*\[\s*\]""")
+        val updated = builtIn.replace(withoutDownloadable,
+            "\"built_in\": [{\"name\": \"browser_engine\", \"requires_native\": true}]")
+        if (updated == withoutDownloadable) {
+            throw PatchException("Could not declare browser_engine built_in")
+        }
+        modulesFile.writeText(updated)
+        println("Phone browser engine bundled: .so ${so.length()} bytes, browser_engine built_in.")
+    }
+}
+val musePhoneBrowser = bytecodePatch(
+    name = "Phone browser engine",
+    description = "Bundle the local browser engine so the phone browser registers on patched builds.",
+    default = true
+) {
+    compatibleWith(phoneBrowserCompatibility)
+    dependsOn(musePhoneBrowserResources)
+    execute {
+        requirePhoneBrowserInput(packageMetadata)
+        // LX/9Yf;->A01(String)Z = split-present check against
+        // ApplicationInfo.splitNames. Report browser_engine present;
+        // every other module keeps the original check.
+        val target = method("LX/9Yf;", "A01(Ljava/lang/String;)Z")
+        target.addInstructions(0, """
+            const-string v0, "browser_engine"
+            invoke-virtual {p0, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+            move-result v0
+            if-eqz v0, :phone_browser_original
+            const/4 v0, 0x1
+            return v0
+            :phone_browser_original
+        """.trimIndent())
+        println("Phone browser split-present check patched for browser_engine.")
+    }
+}
+
 private fun buildMuseLocalTrust() = bytecodePatch(
     name = "Local trust",
     description = "Relax local caller checks. Reduces caller protection.",

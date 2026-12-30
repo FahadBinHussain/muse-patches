@@ -56,3 +56,5 @@ storepass
 !/dist/SHA256SUMS
 !/patches-bundle.json
 !/patches-list.json
+
+!src/main/resources/muse/browser_engine/libhatch_browser_core_uniffi.so

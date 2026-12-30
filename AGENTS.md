@@ -22,3 +22,16 @@
   the stock apk fixture comes from the private draft release
   `ci-apk-21-0-0-28`; re-upload it there before a manual run if it
   was cleaned up. harness/robolectric screenshots are not proof.
+- phone browser engine (bundle 1.4.4, muse 21.0.0.28.138 only): the
+  local-browser native engine is a downloadable Voltron split
+  (browser_engine, libhatch_browser_core_uniffi.so); Play SplitInstall
+  refuses deferred installs on patched/sideloaded builds, so the phone
+  browser never registers (engine_not_installed). the patch bundles
+  the .so into lib/arm64-v8a/, declares browser_engine built_in in
+  assets/app_modules.json, adds assets/browser_engine/libs.txt (the
+  built-in loader only opens it, contents not parsed on that path),
+  and makes LX/9Yf;->A01(String)Z return true for "browser_engine"
+  (split-present check; obfuscated name, exact-build guarded).
+  .so source: universal 21.0.0.28.138 variant (131.69 MB, sha256
+  8f4371a5...), .so sha256 d5a7e542... verified against
+  assets/app_modules/contents/browser_engine.json in the base apk.
