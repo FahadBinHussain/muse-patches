@@ -16,18 +16,24 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Loud diagnostic capture for the phone-browser dispatch path
- * (bundle 1.4.10). Engine init is proven on device, but browser
+ * Loud diagnostic capture for the phone-browser path (bundles
+ * 1.4.10-1.4.11). Engine init is proven on device, but browser
  * tasks still register, then get lost to cloud with no visible
  * error: every failure on this path is swallowed into telemetry
  * (LocalBrowserEndpointFailure, BrowserEngineCreateFailure,
- * LocalBrowserEngineUnavailable, Runtime disable). Hooks record
- * each stage entry and, on any failure construction or runtime
- * disable, copy the full stage trail plus the exact failure to
- * the clipboard (same route as Copy crash log) and to
- * phone-browser-diag.txt in the app external files dir. If a task
- * is lost and the clipboard holds no failure, dispatch never
- * reached the endpoint at all.
+ * LocalBrowserEngineUnavailable, Runtime disable). 1.4.10 hooks
+ * recorded dispatch-stage entries and copied the trail to the
+ * clipboard only on failure construction; on device a lost task
+ * left the clipboard empty, which proves only that no failure
+ * constructor fired, not where the task stopped. 1.4.11 therefore
+ * also copies the full timestamped trail to the clipboard at each
+ * earlier stage: connection state change, registration build and
+ * send, local-browser eligibility telemetry (result/reason map),
+ * client.invoke frame arrival, dispatcher entry and endpoint
+ * handler AGJ entry. The last clipboard snapshot after a lost
+ * task names the furthest stage the task actually reached.
+ * Trail also appends to phone-browser-diag.txt in the app
+ * external files dir.
  */
 public final class PhoneBrowserDiag {
     private static final String TAG = "MusePhoneBrowser";
@@ -56,9 +62,149 @@ public final class PhoneBrowserDiag {
         Log.e(TAG, "diag " + line);
     }
 
+    // Earlier-stage markers (bundle 1.4.11): each copies the full
+    // trail to the clipboard, so a lost task leaves a snapshot of
+    // the furthest stage reached instead of an empty clipboard.
+
+    /** HatchNodeClient.A08 registration snapshot build/send entry. */
+    public static void markRegistrationBuild(Object o) {
+        report("REGISTRATION build entry (NodeClient A08)");
+    }
+
+    /** HatchClientCapabilitiesProtocol.A02 register_capabilities send. */
+    public static void markRegistrationSend(Object o) {
+        report("REGISTRATION send entry (protocol A02)");
+    }
+
+    /** HatchNodeClient.A09 register loop entry; trail only. */
+    public static void markRegisterLoop(Object o) {
+        record("register loop entry (NodeClient A09)");
+    }
+
+    /** LocalBrowserRuntime.A08 reregister request entry. */
+    public static void markReregister(Object o) {
+        report("REREGISTER requested (Runtime A08)");
+    }
+
+    /** LocalBrowserRuntime.A0A static; trail only. */
+    public static void markRuntimeA0A(Object o) {
+        record("runtime A0A");
+    }
+
+    /** Endpoint/node handler construction; trail only. */
+    public static void markHandlerCreated(Object o) {
+        record("browser node handler created");
+    }
+
+    /**
+     * LocalBrowserTelemetry.A05 static telemetry sink. The
+     * local_browser_eligibility status_check event carries the
+     * exact result/reason/tasks_allowed/engine_state map computed
+     * for registration; copy it to the clipboard. Other
+     * local-browser events go to the trail only.
+     */
+    public static void telemetry(Object sink, Long when, String event,
+            String sub, Map<?, ?> map) {
+        if (event == null || !event.contains("local_browser")) {
+            return;
+        }
+        if (event.contains("eligibility")) {
+            report("ELIGIBILITY " + event + "/" + sub + " " + map);
+        } else {
+            record("telemetry " + event + "/" + sub + " " + map);
+        }
+    }
+
+    /**
+     * Generic flow collector value (LX/7Q3 emit). Only gateway
+     * connection-state values matter: X.6b3 connected (dispatcher
+     * owner job + generation set, registration starts), X.6b4 and
+     * X.6b1 disconnected (owner cleared, dispatch falls back).
+     * Every other flow value is ignored.
+     */
+    public static void connectionState(Object value) {
+        if (value == null) {
+            return;
+        }
+        String name = value.getClass().getName();
+        if (name.equals("X.6b3") || name.equals("X.6b4")
+                || name.equals("X.6b1")) {
+            report("CONNECTION STATE " + name);
+        }
+    }
+
+    /**
+     * HatchNodeClient.A0I client.invoke frame entry. Extracts only
+     * command and invoke id from the params map, never the full
+     * params. Browser commands copy the trail to the clipboard;
+     * other commands are trail-only.
+     */
+    public static void invokeFrame(Object client, Object json) {
+        String command = null;
+        String invokeId = null;
+        try {
+            if (json instanceof Map) {
+                Map<?, ?> root = (Map<?, ?>) json;
+                Object params = root.get("params");
+                Map<?, ?> map = params instanceof Map
+                        ? (Map<?, ?>) params : root;
+                Object cmd = map.get("command");
+                if (cmd == null) {
+                    cmd = map.get("command_id");
+                }
+                command = cmd == null ? null : String.valueOf(cmd);
+                Object id = map.get("invoke_id");
+                if (id == null) {
+                    id = map.get("request_id");
+                }
+                if (id == null) {
+                    id = map.get("id");
+                }
+                invokeId = id == null ? null : String.valueOf(id);
+            }
+        } catch (Throwable ignored) {
+        }
+        String line = "INVOKE frame command=" + command
+                + " invokeId=" + invokeId;
+        if (command != null && command.contains("browser")) {
+            report(line);
+        } else {
+            record(line);
+        }
+    }
+
+    /**
+     * HatchNodeInvocationDispatcher$dispatch$2 entry: handler
+     * lookup already done, GatewayWorkLease dispatch starting.
+     * Reads command/id/handler fields by reflection.
+     */
+    public static void dispatchEntry(Object dispatch) {
+        String command = field(dispatch, "$command");
+        String id = field(dispatch, "$id");
+        String handler = field(dispatch, "$handler");
+        report("DISPATCH entry command=" + command + " id=" + id
+                + " handler=" + handler);
+    }
+
+    private static String field(Object target, String name) {
+        try {
+            java.lang.reflect.Field f =
+                    target.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            Object value = f.get(target);
+            return value == null ? "null"
+                    : value instanceof String ? (String) value
+                    : value.getClass().getName();
+        } catch (Throwable t) {
+            return "(unreadable " + t + ")";
+        }
+    }
+
     // Stage entry markers; argument is p0 of the hooked method,
     // unused, present only so the hook needs no free register.
-    public static void markDispatch(Object o) { record("dispatch AGJ received"); }
+    public static void markDispatch(Object o) {
+        report("dispatch AGJ received (endpoint handler)");
+    }
     public static void markEndpointA02(Object o) { record("endpoint A02"); }
     public static void markEndpointA03(Object o) { record("endpoint A03"); }
     public static void markEndpointA04(Object o) { record("endpoint A04"); }

@@ -95,3 +95,26 @@
   phone-browser-diag.txt (PhoneBrowserDiag). constructor hooks
   pass p1.. only, never uninitialized this. if a lost task leaves
   no clipboard failure, dispatch never reached the endpoint.
+- earlier-stage diag (bundle 1.4.11): 1.4.10 on device lost the
+  task with an empty clipboard, which proves only that no failure
+  constructor fired (stage markers were trail-only, never copied).
+  Registration chain dex-verified: gateway connection state
+  (LX/7Q3 emit; X.6b3 connected sets dispatcher owner job +
+  generation and starts registration, X.6b4/X.6b1 clears owner)
+  -> HatchNodeClient.A08 snapshot build (LX/7VY local-browser
+  case: eligibility reason experiment_disabled/user_disabled/
+  runtime_disabled/profile_unsupported/engine_unavailable/
+  engine_not_installed via LocalBrowserTelemetry.A05
+  local_browser_eligibility; ineligible skips browser_endpoint_*
+  metadata; unchanged snapshot not re-sent) -> protocol A02
+  client.register_capabilities -> client.invoke frame
+  HatchNodeClient.A0I (handler lookup over dispatcher lazy list
+  [LocalBrowserNodeHandler, LocalBrowserEndpointNodeHandler] by
+  AKO() set, single-or-ambiguous; owner job absent falls back to
+  NodeCommandService/WorkManager) -> dispatch$2 under
+  GatewayWorkLease -> handler AGJ (ARz/AT9 always true, APu
+  120000, APo 2097152). 1.4.11 copies the timestamped trail to
+  clipboard at connection state, registration build/send,
+  eligibility telemetry, reregister request, browser invoke
+  frame, dispatch entry and AGJ entry; last snapshot after a
+  lost task names the furthest stage reached.

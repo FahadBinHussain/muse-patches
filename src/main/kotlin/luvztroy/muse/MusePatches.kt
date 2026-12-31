@@ -994,6 +994,57 @@ val musePhoneBrowser = bytecodePatch(
         mark(runtime, "A0D", "V", listOf(runtime, str, thr),
             "runtimeDisabled", listOf(obj, str, thr), 0)
         println("Phone browser diag failure hooks installed.")
+        // Bundle 1.4.11: on device (1.4.10) a lost task left the
+        // clipboard empty, which proves only that no failure
+        // constructor fired, not where the task stopped (stage
+        // markers were trail-only). Trace the earlier chain and
+        // copy the timestamped trail to the clipboard at each
+        // stage, so the last snapshot names the furthest stage
+        // reached. Dex-verified chain (21.0.0.28.138): gateway
+        // connection state (LX/7Q3 emit, X.6b3 connected sets the
+        // dispatcher owner job + generation, X.6b4/X.6b1 clears
+        // it) -> HatchNodeClient.A08 builds the registration
+        // snapshot (LX/7VY local-browser case computes eligibility
+        // reason: experiment_disabled/user_disabled/
+        // runtime_disabled/profile_unsupported/engine_unavailable/
+        // engine_not_installed, emitted via
+        // LocalBrowserTelemetry.A05 local_browser_eligibility;
+        // ineligible skips all browser_endpoint_* metadata,
+        // unchanged snapshot is not re-sent) ->
+        // HatchClientCapabilitiesProtocol.A02 sends
+        // client.register_capabilities -> server client.invoke
+        // frame enters HatchNodeClient.A0I, handler lookup over
+        // dispatcher lazy list [LocalBrowserNodeHandler,
+        // LocalBrowserEndpointNodeHandler] by AKO() command set
+        // (single match or ambiguous_command), owner job must be
+        // present or it falls back to NodeCommandService/
+        // WorkManager -> dispatch$2 under GatewayWorkLease ->
+        // handler AGJ. Runtime.A08 requests reregistration
+        // (NodeClient.A0V) when eligibility inputs change.
+        val nodeClient = "Lcom/facebook/aura/nodes/HatchNodeClient;"
+        val protocol = "Lcom/facebook/aura/nodes/snapshot/HatchClientCapabilitiesProtocol;"
+        markP0(nodeClient, "A08", obj, listOf(nodeClient, cont), "markRegistrationBuild")
+        markP0(nodeClient, "A09", obj, listOf(nodeClient, cont, "LX/7pW;"), "markRegisterLoop")
+        markP0(protocol, "A02", obj,
+            listOf("Lcom/facebook/aura/nodes/json/ClientRegisterCapabilitiesParamsJson;", cont),
+            "markRegistrationSend")
+        markP0(runtime, "A08", "V", emptyList(), "markReregister")
+        markP0(runtime, "A0A", "V", listOf(runtime), "markRuntimeA0A")
+        mark("Lcom/facebook/aura/localbrowser/LocalBrowserTelemetry;",
+            "A05", "V", listOf("LX/6bV;", "Ljava/lang/Long;", str, str, map),
+            "telemetry", listOf(obj, "Ljava/lang/Long;", str, str, map), 0)
+        mark("LX/7Q3;", "emit", obj, listOf(obj, cont),
+            "connectionState", listOf(obj), 1)
+        mark(nodeClient, "A0I", "V", listOf(nodeClient, json),
+            "invokeFrame", listOf(obj, obj), 0)
+        markP0("Lcom/facebook/aura/nodes/HatchNodeInvocationDispatcher\$dispatch\$2;",
+            "invokeSuspend", obj, listOf(obj), "dispatchEntry")
+        mark(handler, "<init>", "V", listOf("LX/4ue;"),
+            "markHandlerCreated", listOf(obj), 1)
+        mark("Lcom/facebook/aura/localbrowser/LocalBrowserNodeHandler;",
+            "<init>", "V", listOf("LX/4ue;"),
+            "markHandlerCreated", listOf(obj), 1)
+        println("Phone browser diag earlier-stage hooks installed.")
     }
 }
 
