@@ -255,9 +255,34 @@ public final class PhoneBrowserDiag {
                 + " params=" + trunc(params, 1500));
     }
 
-    /** DCV result wrapper constructor arg (result JsonObject). */
+    /** DCV result wrapper constructor arg (result JsonObject).
+     *  1.4.13: keys + scalar fields only; full json blew the
+     *  200-line trail/clipboard and RESULT never survived paste. */
     public static void resultJson(Object json) {
-        report("RESULT " + trunc(json, 2500));
+        StringBuilder out = new StringBuilder("RESULT");
+        try {
+            Object result = json instanceof Map
+                    ? ((Map<?, ?>) json).get("result") : null;
+            Object target = result instanceof Map ? result : json;
+            if (target instanceof Map) {
+                for (Map.Entry<?, ?> e : ((Map<?, ?>) target).entrySet()) {
+                    Object v = e.getValue();
+                    out.append(' ').append(e.getKey()).append('=');
+                    if (v instanceof Map) {
+                        out.append('{').append(((Map<?, ?>) v).keySet()).append('}');
+                    } else if (v instanceof java.util.Collection) {
+                        out.append('[').append(((java.util.Collection<?>) v).size()).append(']');
+                    } else {
+                        out.append(trunc(v, 80));
+                    }
+                }
+            } else {
+                out.append(' ').append(trunc(json, 500));
+            }
+        } catch (Throwable t) {
+            out.append(" unreadable=").append(t);
+        }
+        report(trunc(out.toString(), 1800));
     }
 
     /** Registration params object; dump browser_endpoint_*
@@ -305,11 +330,32 @@ public final class PhoneBrowserDiag {
     public static void markRuntimeCreateEngine(Object o) {
         report("runtime A0G/A0I/A0J engine entry");
     }
+    public static void markRuntimeA0G(Object o) { report("runtime A0G session engine"); }
+    public static void markRuntimeA0I(Object o) { report("runtime A0I policy engine"); }
+    public static void markRuntimeA0J(Object o) { report("runtime A0J sdk capabilities"); }
     public static void markEndpointA05(Object o) {
         report("endpoint A05 sdk capabilities");
     }
     public static void markBlockedPolicy(Object o) {
-        report("blocked policy A02 entry");
+        // 1.4.13: include policy state; A00 engine, A01 unavailable,
+        // A02 installed policy bytes, A05 engines with policy.
+        String state = "";
+        try {
+            java.lang.reflect.Field f;
+            f = o.getClass().getDeclaredField("A00"); f.setAccessible(true);
+            state += " engine=" + (f.get(o) != null);
+            f = o.getClass().getDeclaredField("A01"); f.setAccessible(true);
+            state += " unavailable=" + f.get(o);
+            f = o.getClass().getDeclaredField("A02"); f.setAccessible(true);
+            Object bytes = f.get(o);
+            state += " policyBytes=" + (bytes == null ? "null"
+                    : java.lang.reflect.Array.getLength(bytes));
+            f = o.getClass().getDeclaredField("A05"); f.setAccessible(true);
+            state += " policyEngines=" + ((java.util.Set<?>) f.get(o)).size();
+        } catch (Throwable t) {
+            state += " stateUnreadable=" + t;
+        }
+        report("blocked policy A02 entry" + state);
     }
 
     /** LocalBrowserEndpointFailure constructor args (minus marker). */

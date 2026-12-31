@@ -1072,17 +1072,36 @@ val musePhoneBrowser = bytecodePatch(
             "registrationParams", listOf(obj), 1)
         markP0(runtime, "A0G", obj,
             listOf("Landroid/content/Context;", cont, "J", "Z"),
-            "markRuntimeCreateEngine")
+            "markRuntimeA0G")
         markP0(runtime, "A0I", obj, listOf(cont, "J"),
-            "markRuntimeCreateEngine")
+            "markRuntimeA0I")
         markP0(runtime, "A0J", obj, listOf(cont, "J"),
-            "markRuntimeCreateEngine")
+            "markRuntimeA0J")
         markP0(endpoint, "A05", obj, listOf(endpoint, cont, "J"),
             "markEndpointA05")
         markP0("Lcom/facebook/aura/localbrowser/LocalBrowserBlockedPolicy;",
             "A02", obj, listOf(cont, "Lkotlin/jvm/functions/Function1;"),
             "markBlockedPolicy")
         println("Phone browser diag method/result hooks installed.")
+        // Bundle 1.4.13: 1.4.12 on device still inventory-only;
+        // RESULT/REGISTRATION lines never survived the paste and
+        // blocked-policy A02 fires every inventory. Dex-verified:
+        // BlockedPolicy.A02 is ensure-policy-engine (mutex, return
+        // if engine stored, else create via runtime A0I, enable
+        // blocked policy on it, store); inventory (endpoint A0A)
+        // returns blocked/header policy inventory from the Rust
+        // engine, policy_revision, bindings, targets, and SDK
+        // capabilities only when the DCa gate (generation + MC
+        // flag C11916lh.A05, set at registration) is true. No
+        // endpoint A05/A0J marker on device means SDK capabilities
+        // were omitted from every inventory, a plausible reason
+        // the server keeps inventorying and never sends the
+        // register/policy mutations. Force the gate on: DCa
+        // constructor boolean (p3, after long p1-p2) := true.
+        val dca = Fingerprint(definingClass = "LX/DCa;", name = "<init>",
+            returnType = "V", parameters = listOf("J", "Z")).matchSingle()
+        dca.method.addInstructions(0, "const/4 p3, 0x1")
+        println("Phone browser SDK capabilities gate forced on (DCa).")
     }
 }
 

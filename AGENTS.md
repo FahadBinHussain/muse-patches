@@ -135,3 +135,22 @@
   1.4.12 captures the exact router method + params, the DCV
   result json returned, all local-browser telemetry, and the
   registration browser_endpoint_* metadata map to clipboard.
+- sdk capabilities gate (bundle 1.4.13): 1.4.12 on device still
+  inventory-only, RESULT/REGISTRATION lines never survived the
+  clipboard paste (full result json blew the 200-line trail), and
+  blocked-policy A02 fired every inventory. Dex-verified:
+  LocalBrowserBlockedPolicy.A02 is ensure-policy-engine (mutex;
+  return if engine stored, else create via runtime A0I, enable
+  blocked policy on it, store it; A03 installs policy bytes,
+  throws blocked_policy_uninstalled if none). Inventory
+  (endpoint A0A) returns blocked/header policy inventory from
+  the Rust engine, policy_revision, bindings, targets, and SDK
+  capabilities only when the DCa gate (websocket generation +
+  MC flag C11916lh.A05, set at registration in LX/7VY case 3)
+  is true; no endpoint A05/runtime A0J marker on device means
+  SDK capabilities were omitted from every inventory. 1.4.13
+  forces DCa constructor boolean true, makes RESULT diag
+  keys/scalars only, distinct A0G/A0I/A0J markers, and blocked
+  policy state (engine/unavailable/policyBytes/policyEngines)
+  in the diag line. Phone proof still Fahad's; do not claim
+  fixed until a task runs on device.
