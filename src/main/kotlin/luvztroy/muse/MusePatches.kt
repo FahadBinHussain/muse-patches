@@ -299,6 +299,15 @@ private object ApplicationOnCreateFingerprint : Fingerprint(
     returnType = "V",
     parameters = emptyList()
 )
+// Local-browser classes live in classes5.dex, which the patcher only
+// decodes when a fingerprint matches inside it; without this the
+// diag hooks' mutableClassDefBy returns null (bundle 1.4.10 first CI).
+private object LocalBrowserDispatchFingerprint : Fingerprint(
+    definingClass = "Lcom/facebook/aura/localbrowser/LocalBrowserEndpointNodeHandler;",
+    name = "AGJ",
+    returnType = "Ljava/lang/Object;",
+    parameters = listOf("L", "L")
+)
 private object PermissionsRepositoryStartFingerprint : Fingerprint(
     definingClass = "Lcom/facebook/aura/gateway/HatchAgentPermissionsRepository;",
     name = "start",
@@ -934,6 +943,7 @@ val musePhoneBrowser = bytecodePatch(
         // trail to the clipboard (PhoneBrowserDiag). No behavior
         // change; hooks only observe. Constructor hooks pass p1..
         // (initialized params), never uninitialized this.
+        LocalBrowserDispatchFingerprint.matchSingle()
         val diag = "Lluvztroy/muse/phonebrowser/PhoneBrowserDiag;"
         fun mark(type: String, id: String, helper: String) {
             method(type, id).addInstructions(0,
