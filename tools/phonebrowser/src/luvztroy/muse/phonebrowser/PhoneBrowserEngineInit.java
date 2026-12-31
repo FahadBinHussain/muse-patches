@@ -37,6 +37,7 @@ public final class PhoneBrowserEngineInit {
             return;
         }
         started = true;
+        PhoneBrowserDiag.attach(context);
         final Context app = context.getApplicationContext() != null
                 ? context.getApplicationContext() : context;
         new Thread(new Runnable() {
@@ -95,8 +96,10 @@ public final class PhoneBrowserEngineInit {
             initialized.setAccessible(true);
             initialized.setBoolean(null, true);
             Log.e(TAG, "engine init SUCCESS, LX/8jO.A01=true");
+            PhoneBrowserDiag.record("engine init SUCCESS");
         } catch (Throwable t) {
             Log.e(TAG, "engine init FAILED", t);
+            PhoneBrowserDiag.record("engine init FAILED " + t);
         }
     }
 }

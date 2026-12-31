@@ -81,3 +81,17 @@
   UniffiLib (JNA register + checksums), mark LX/8jO.A01 so CJz skips
   SoLoader path resolution. logs MusePhoneBrowser, emulator proof
   greps engine init SUCCESS and fails loud without it.
+- dispatch diag (bundle 1.4.10): engine init proven on device
+  (1.4.9) yet tasks still register then get lost to cloud. every
+  failure on the dispatch path is swallowed into telemetry:
+  LocalBrowserEndpointFailure (code/stage/message/maps),
+  BrowserEngineCreateFailure (reason+cause),
+  LocalBrowserEngineUnavailable (stage+details), and
+  LocalBrowserRuntime.A0D disables the runtime with only a
+  telemetry event. the patch hooks stage entries (handler AGJ,
+  endpoint A02/A03/A04/A0A/A0F, runtime A01/A03/A04/A05,
+  connection A03/A0F) and those failure constructors + A0D,
+  copying the stage trail + exact failure to clipboard and
+  phone-browser-diag.txt (PhoneBrowserDiag). constructor hooks
+  pass p1.. only, never uninitialized this. if a lost task leaves
+  no clipboard failure, dispatch never reached the endpoint.
