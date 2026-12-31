@@ -950,10 +950,12 @@ val musePhoneBrowser = bytecodePatch(
             val p0 = impl.registerCount - paramWords - if (isStatic) 0 else 1
             val ref = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
                 diag, helper, helperParams, "V")
+            val helperWords = helperParams.sumOf {
+                if (it == "J" || it == "D") 2 else 1 }
             impl.addInstruction(0,
                 com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
                     Opcode.INVOKE_STATIC_RANGE, p0 + startOffset,
-                    helperParams.size, ref))
+                    helperWords, ref))
             println("Phone browser diag mark $helper on $type->$name")
         }
         fun markP0(type: String, name: String, ret: String,
@@ -1045,6 +1047,42 @@ val musePhoneBrowser = bytecodePatch(
             "<init>", "V", listOf("LX/4ue;"),
             "markHandlerCreated", listOf(obj), 1)
         println("Phone browser diag earlier-stage hooks installed.")
+        // Bundle 1.4.12: on device (1.4.11) registration is
+        // eligible, then the server repeatedly invokes
+        // browser.endpoint.v1; every invoke reaches AGJ ->
+        // endpoint A0A (browser.task.inventory, handler A04
+        // router inventory branch) -> runtime A04 prepare
+        // (withTimeoutOrNull budget, CLq case 30) and completes
+        // in ~0.3s with no failure constructor, no endpoint
+        // A02/A03/A04 mutation, no runtime A01 session and no
+        // A05 create marker, then inventory is invoked again
+        // and the task is lost to cloud. A04 double entry is
+        // suspend/resume, not a retry loop in prepare. Capture
+        // the exact method + params the server sends, the exact
+        // DCV result json we return, all local-browser
+        // telemetry, and the registration metadata map.
+        mark(handler, "A04", obj,
+            listOf(handler, "LX/B9I;", str, map, cont, json, "J"),
+            "handlerRouter",
+            listOf(obj, obj, str, map, obj, obj, "J"), 0)
+        mark("LX/DCV;", "<init>", "V", listOf(json),
+            "resultJson", listOf(obj), 1)
+        mark(protocol, "A02", obj,
+            listOf("Lcom/facebook/aura/nodes/json/ClientRegisterCapabilitiesParamsJson;", cont),
+            "registrationParams", listOf(obj), 1)
+        markP0(runtime, "A0G", obj,
+            listOf("Landroid/content/Context;", cont, "J", "Z"),
+            "markRuntimeCreateEngine")
+        markP0(runtime, "A0I", obj, listOf(cont, "J"),
+            "markRuntimeCreateEngine")
+        markP0(runtime, "A0J", obj, listOf(cont, "J"),
+            "markRuntimeCreateEngine")
+        markP0(endpoint, "A05", obj, listOf(endpoint, cont, "J"),
+            "markEndpointA05")
+        markP0("Lcom/facebook/aura/localbrowser/LocalBrowserBlockedPolicy;",
+            "A02", obj, listOf(cont, "Lkotlin/jvm/functions/Function1;"),
+            "markBlockedPolicy")
+        println("Phone browser diag method/result hooks installed.")
     }
 }
 

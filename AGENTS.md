@@ -118,3 +118,20 @@
   eligibility telemetry, reregister request, browser invoke
   frame, dispatch entry and AGJ entry; last snapshot after a
   lost task names the furthest stage reached.
+- inventory loop diag (bundle 1.4.12): 1.4.11 on device
+  registered eligible (tasks_allowed=true) and the server
+  repeatedly invoked browser.endpoint.v1; every invoke went
+  AGJ -> endpoint A0A -> runtime A04 prepare and completed in
+  ~0.3s, no failure constructor, no endpoint A02/A03/A04
+  mutation (register/create_target/policy), no runtime A01
+  session, then inventory again and the task was lost to
+  cloud. Dex-verified: A0A is browser.task.inventory (handler
+  A04 router inventory branch, expected_websocket_generation
+  checked), not list_targets; A04 prepare is
+  withTimeoutOrNull(clamp(deadline-now,0,20000), CLq case 30)
+  and its double diag entry is suspend/resume, not a retry
+  loop; mutations go through the endpoint mutate$3 async
+  path guarded by operation_id/sequence replay + busy flag.
+  1.4.12 captures the exact router method + params, the DCV
+  result json returned, all local-browser telemetry, and the
+  registration browser_endpoint_* metadata map to clipboard.

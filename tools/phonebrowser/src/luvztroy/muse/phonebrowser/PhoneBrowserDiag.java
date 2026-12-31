@@ -108,11 +108,10 @@ public final class PhoneBrowserDiag {
         if (event == null || !event.contains("local_browser")) {
             return;
         }
-        if (event.contains("eligibility")) {
-            report("ELIGIBILITY " + event + "/" + sub + " " + map);
-        } else {
-            record("telemetry " + event + "/" + sub + " " + map);
-        }
+        // 1.4.12: every local-browser telemetry event copies the
+        // trail; command_failure / engine_load maps carry the
+        // exact failure the server sees.
+        report("TELEMETRY " + event + "/" + sub + " " + map);
     }
 
     /**
@@ -205,17 +204,113 @@ public final class PhoneBrowserDiag {
     public static void markDispatch(Object o) {
         report("dispatch AGJ received (endpoint handler)");
     }
-    public static void markEndpointA02(Object o) { record("endpoint A02"); }
-    public static void markEndpointA03(Object o) { record("endpoint A03"); }
-    public static void markEndpointA04(Object o) { record("endpoint A04"); }
+    public static void markEndpointA02(Object o) { report("endpoint A02"); }
+    public static void markEndpointA03(Object o) { report("endpoint A03"); }
+    public static void markEndpointA04(Object o) { report("endpoint A04"); }
     public static void markEndpointA0A(Object o) { record("endpoint A0A"); }
     public static void markEndpointA0F(Object o) { record("endpoint A0F stale-check"); }
-    public static void markRuntimeSession(Object o) { record("runtime A01 session create"); }
+    public static void markRuntimeSession(Object o) { report("runtime A01 session create"); }
     public static void markRuntimeLoad(Object o) { record("runtime A03 engine load"); }
     public static void markRuntimePrepare(Object o) { record("runtime A04 engine prepare"); }
-    public static void markRuntimeCreate(Object o) { record("runtime A05 engine create"); }
-    public static void markConnectionPrepare(Object o) { record("connection A0F prepare"); }
-    public static void markConnectionA03(Object o) { record("connection A03"); }
+    public static void markRuntimeCreate(Object o) { report("runtime A05 engine create"); }
+    public static void markConnectionPrepare(Object o) { report("connection A0F prepare"); }
+    public static void markConnectionA03(Object o) { report("connection A03"); }
+
+
+    // Bundle 1.4.12: on device (1.4.11) registration is eligible
+    // and the server repeatedly invokes browser.endpoint.v1;
+    // each invoke reaches AGJ -> endpoint A0A (browser.task.
+    // inventory) -> runtime A04 prepare and completes in ~0.3s
+    // with no failure constructor and no session/create, then
+    // the server invokes inventory again and the task is lost
+    // to cloud. Capture exactly what the server sends (method
+    // + params), exactly what we return (DCV result json), and
+    // the registration metadata map, so the loop reason is
+    // read, not guessed.
+
+    private static String trunc(Object value, int max) {
+        String text = String.valueOf(value);
+        return text.length() <= max ? text
+                : text.substring(0, max) + "...[truncated "
+                        + text.length() + " chars]";
+    }
+
+    /** Handler A04 router entry (handler, b9i, requestId, map,
+     *  continuation, json, deadlineElapsedRealtime). */
+    public static void handlerRouter(Object handler, Object b9i,
+            String requestId, Map<?, ?> map, Object cont,
+            Object json, long deadline) {
+        Object method = null;
+        Object params = null;
+        try {
+            if (json instanceof Map) {
+                Map<?, ?> root = (Map<?, ?>) json;
+                method = root.get("method");
+                params = root.get("params");
+            }
+        } catch (Throwable ignored) {
+        }
+        report("ROUTER method=" + method + " requestId=" + requestId
+                + " deadline=" + deadline
+                + " params=" + trunc(params, 1500));
+    }
+
+    /** DCV result wrapper constructor arg (result JsonObject). */
+    public static void resultJson(Object json) {
+        report("RESULT " + trunc(json, 2500));
+    }
+
+    /** Registration params object; dump browser_endpoint_*
+     *  metadata entries and boolean fields by reflection. */
+    public static void registrationParams(Object params) {
+        StringBuilder out = new StringBuilder("REGISTRATION PARAMS");
+        try {
+            dumpFields(params, out, 0);
+        } catch (Throwable t) {
+            out.append(" dump failed ").append(t);
+        }
+        report(trunc(out.toString(), 3000));
+    }
+
+    private static void dumpFields(Object target, StringBuilder out,
+            int depth) throws Exception {
+        if (target == null || depth > 2) {
+            return;
+        }
+        for (java.lang.reflect.Field f
+                : target.getClass().getDeclaredFields()) {
+            f.setAccessible(true);
+            Object value = f.get(target);
+            if (value instanceof Map) {
+                for (Map.Entry<?, ?> e
+                        : ((Map<?, ?>) value).entrySet()) {
+                    String key = String.valueOf(e.getKey());
+                    if (key.contains("browser") || depth == 0) {
+                        out.append(' ').append(key).append('=')
+                                .append(trunc(e.getValue(), 120));
+                    }
+                }
+            } else if (value instanceof Boolean
+                    || value instanceof Number) {
+                out.append(' ').append(f.getName()).append('=')
+                        .append(value);
+            } else if (value != null && depth < 2
+                    && !value.getClass().getName()
+                            .startsWith("java.")) {
+                dumpFields(value, out, depth + 1);
+            }
+        }
+    }
+
+    public static void markRuntimeCreateEngine(Object o) {
+        report("runtime A0G/A0I/A0J engine entry");
+    }
+    public static void markEndpointA05(Object o) {
+        report("endpoint A05 sdk capabilities");
+    }
+    public static void markBlockedPolicy(Object o) {
+        report("blocked policy A02 entry");
+    }
 
     /** LocalBrowserEndpointFailure constructor args (minus marker). */
     public static void endpointFailure(String code, boolean retryable,
