@@ -775,6 +775,24 @@ val museJsonFlags = bytecodePatch(
 // asset-libs source is empty, the engine never loads, and browser
 // tasks register then get lost to cloud (bundle 1.4.6 on device).
 // lib/ copy stays for System/JNA loadLibrary via nativeLibraryDir.
+// Bundle 1.4.8, dex-verified next failure: removing browser_engine from
+// downloadable breaks Voltron metadata load for every module.
+// LX/9YV;->A05 parses app_modules.json, then for each known module
+// whose hardcoded type LX/9VN;->A01 is DOWNLOADABLE (all of them) it
+// requires a downloadable entry, else throws "Module %s is not present
+// in downloadable metadata map", logs "Error loading downloadable
+// module metadata" and returns false. LX/9YX;->A00 (the LOAD_ONLY task
+// LocalBrowserEngineModule.A02 submits) checks that result and
+// completes with an error without loading anything, so the task is
+// lost to cloud even though eligibility registered the browser. Keep
+// the downloadable entry AND add built_in. Packaging would still be
+// REMOTE (no split file, no download.zip) and LOAD_ONLY refuses
+// REMOTE, and the loader LX/9Xw;->A03 throws VoltronModuleNotFound
+// before its built-in libs.txt path, so also bypass the Voltron load
+// task in LocalBrowserEngineModule.A02: the bundled lib/ .so is
+// extracted (extractNativeLibs=true) and UniFFI JNA preloads it via
+// System.loadLibrary("hatch_browser_core_uniffi") from
+// nativeLibraryDir, which is all the Voltron load was for.
 private val phoneBrowserCompatibility = Compatibility(
     packageName = ORIGINAL, name = "Muse", apkFileType = ApkFileType.APK_REQUIRED,
     targets = listOf(AppTarget(version = "21.0.0.28.138", versionCode = 1062601821, minSdk = 29))
@@ -806,16 +824,14 @@ private val musePhoneBrowserResources = rawResourcePatch {
         if (original.split("\"browser_engine\"").size != 2) {
             throw PatchException("Expected exactly one browser_engine entry in app_modules.json")
         }
-        val entry = Regex("""\{[^{}]*"name"\s*:\s*"browser_engine"[^{}]*\},?\s*""")
-        val withoutDownloadable = entry.replace(original, "")
-        if (withoutDownloadable == original || withoutDownloadable.contains("\"browser_engine\"")) {
-            throw PatchException("Could not remove downloadable browser_engine entry")
-        }
+        // Keep the downloadable entry: LX/9YV;->A05 requires one for
+        // every DOWNLOADABLE-typed module or metadata load fails for
+        // all modules (see comment above). Only add built_in.
         val builtIn = Regex(""""built_in"\s*:\s*\[\s*\]""")
-        val updated = builtIn.replace(withoutDownloadable,
+        val updated = builtIn.replace(original,
             "\"built_in\": [{\"name\": \"browser_engine\", \"requires_native\": true}]")
-        if (updated == withoutDownloadable) {
-            throw PatchException("Could not declare browser_engine built_in")
+        if (updated == original || updated.split("\"browser_engine\"").size != 3) {
+            throw PatchException("Could not declare browser_engine built_in alongside downloadable")
         }
         modulesFile.writeText(updated)
         println("Phone browser engine bundled: .so ${so.length()} bytes, browser_engine built_in.")
@@ -864,6 +880,21 @@ val musePhoneBrowser = bytecodePatch(
             :phone_browser_original
         """.trimIndent())
         println("Phone browser split-present check patched for browser_engine.")
+        // LocalBrowserEngineModule.A02(9Yn, String, Continuation) is the
+        // suspend helper that submits the Voltron LOAD_ONLY task for
+        // browser_engine and awaits it. That task can never succeed on a
+        // patched build (REMOTE packaging, no split file), so complete
+        // immediately; UniFFI JNA loads the bundled lib/ .so itself via
+        // System.loadLibrary from nativeLibraryDir. Returning Unit is
+        // the normal suspend completion value its callers expect.
+        val load = method(
+            "Lcom/facebook/aura/localbrowser/LocalBrowserEngineModule;",
+            "A02(LX/9Yn;Ljava/lang/String;LX/2XS;)Ljava/lang/Object;")
+        load.addInstructions(0, """
+            sget-object v0, Lkotlin/Unit;->INSTANCE Lkotlin/Unit;
+            return-object v0
+        """.trimIndent())
+        println("Phone browser Voltron load bypassed; engine loads from bundled lib/.")
     }
 }
 

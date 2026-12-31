@@ -45,6 +45,23 @@ jobs:
             -e "Phone browser engine" \
             evidence/muse-21.0.0.28.138.apk 2>&1 | tee evidence/patch.log
           ls -la evidence/
+          python3 - <<'PYEOF'
+          import zipfile, json, sys
+          z = zipfile.ZipFile('evidence/muse-patched.apk')
+          names = z.namelist()
+          for need in ('lib/arm64-v8a/libhatch_browser_core_uniffi.so',
+                       'assets/browser_engine/arm64-v8a/libhatch_browser_core_uniffi.so',
+                       'assets/browser_engine/libs.txt'):
+              assert need in names, f'LOUD: missing {need}'
+          mods = json.loads(z.read('assets/app_modules.json'))
+          dl = [m['name'] for m in mods['downloadable']]
+          bi = [m['name'] for m in mods['built_in']]
+          print('downloadable:', dl)
+          print('built_in:', bi)
+          assert 'browser_engine' in dl, 'LOUD: browser_engine must stay downloadable (metadata load)'
+          assert 'browser_engine' in bi, 'LOUD: browser_engine must be built_in'
+          print('patched apk module check OK')
+          PYEOF
 
       - name: enable kvm
         run: |

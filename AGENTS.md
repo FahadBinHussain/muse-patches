@@ -57,3 +57,17 @@
   base.apk, so the engine .so must also be at
   assets/browser_engine/arm64-v8a/. with only lib/ (1.4.6) the phone
   browser registered as available but every task was lost to cloud.
+- Voltron metadata (bundle 1.4.8): never remove a module from
+  downloadable in app_modules.json. LX/9YV;->A05 requires a
+  downloadable entry for every module whose hardcoded type
+  LX/9VN;->A01 is DOWNLOADABLE (all known modules), else metadata
+  load fails for all modules and LX/9YX;->A00 LOAD_ONLY completes
+  with error without loading. Declaring built_in alone does not
+  make packaging LOCAL either: no split file means REMOTE,
+  LOAD_ONLY refuses REMOTE, and LX/9Xw;->A03 throws
+  VoltronModuleNotFound before its built-in libs.txt path. The
+  phone-browser patch therefore keeps downloadable + built_in and
+  bypasses the Voltron load task in
+  LocalBrowserEngineModule.A02 (early Unit return); UniFFI JNA
+  preloads the bundled lib/ .so via System.loadLibrary from
+  nativeLibraryDir (extractNativeLibs=true).

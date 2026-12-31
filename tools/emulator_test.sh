@@ -55,6 +55,14 @@ echo "=== logcat ==="
 adb logcat -d > evidence/logcat.txt || true
 grep -i "MuseAutoApprove" evidence/logcat.txt || echo "NO MuseAutoApprove log lines"
 grep -iE "browser_engine|local_browser|Split loaded for built-in|engine_not_installed" evidence/logcat.txt | head -40 || echo "NO browser engine log lines"
+if grep -qE "Error loading downloadable module metadata|is not present in downloadable metadata map|VoltronMetadataAccessException" evidence/logcat.txt; then
+  echo "LOUD: Voltron metadata load failed in logcat"; exit 1
+fi
+echo "=== extracted native libs ==="
+LIBDIR=$(adb shell dumpsys package "$PKG" | grep -m1 legacyNativeLibraryDir | sed 's/.*=//' | tr -d '\r')
+echo "legacyNativeLibraryDir=$LIBDIR"
+adb shell ls "$LIBDIR/arm64" 2>&1 | tee evidence/native-libs.txt || true
+grep -q "libhatch_browser_core_uniffi.so" evidence/native-libs.txt || { echo "LOUD: engine .so not extracted to nativeLibraryDir"; exit 1; }
 adb shell dumpsys package "$PKG" | grep -iE "split|browser" | head -20 || true
 grep -iE "FATAL EXCEPTION|AndroidRuntime" evidence/logcat.txt | head -20 || true
 ls -la evidence/
