@@ -812,13 +812,33 @@ private val musePhoneBrowserResources = rawResourcePatch {
         println("Phone browser engine bundled: .so ${so.length()} bytes, browser_engine built_in.")
     }
 }
+// The stock manifest sets extractNativeLibs=false and every stock .so
+// is stored uncompressed/page-aligned; the patcher writes the bundled
+// engine .so deflated, which the installer then refuses to extract
+// (INSTALL_FAILED_INVALID_APK, failed to extract native libraries,
+// seen on the API 35 CI emulator). Extracting native libs at install
+// makes the compressed .so installable everywhere.
+private val musePhoneBrowserManifest = resourcePatch {
+    execute {
+        requirePhoneBrowserInput(packageMetadata)
+        document("AndroidManifest.xml").use { doc ->
+            val app = doc.getElementsByTagName("application").item(0) as Element
+            val current = app.getAttributeNS(ANDROID, "extractNativeLibs")
+            if (current != "false") {
+                throw PatchException("Expected extractNativeLibs=false, got '$current'")
+            }
+            app.setAttributeNS(ANDROID, "android:extractNativeLibs", "true")
+        }
+        println("Phone browser engine: extractNativeLibs=true for bundled .so.")
+    }
+}
 val musePhoneBrowser = bytecodePatch(
     name = "Phone browser engine",
     description = "Bundle the local browser engine so the phone browser registers on patched builds.",
     default = true
 ) {
     compatibleWith(phoneBrowserCompatibility)
-    dependsOn(musePhoneBrowserResources)
+    dependsOn(musePhoneBrowserResources, musePhoneBrowserManifest)
     execute {
         requirePhoneBrowserInput(packageMetadata)
         // LX/9Yf;->A01(String)Z = split-present check against

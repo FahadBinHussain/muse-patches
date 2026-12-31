@@ -12,6 +12,7 @@ adb shell getprop ro.product.cpu.abi
 
 echo "=== install patched apk ==="
 adb install -r evidence/muse-patched.apk 2>&1 | tee evidence/install.txt
+grep -q "^Success" evidence/install.txt || { echo "LOUD: patched apk install failed"; cat evidence/install.txt; exit 1; }
 adb shell dumpsys package "$PKG" | grep -E "versionName|versionCode|primaryCpuAbi" | head -5
 
 shot() {

@@ -42,3 +42,10 @@
   bundle 1.4.4 on device this way (the logged-out emulator never
   constructed the repository, so CI proof missed it); install before
   the final return-void instead (fixed 1.4.5).
+- bundled native libs: stock manifest is extractNativeLibs=false with
+  stored/aligned .so files; a patcher-written deflated .so under lib/
+  fails install on API 35 (INSTALL_FAILED_INVALID_APK, failed to
+  extract native libraries) even though Android 13 installed it. the
+  phone-browser patch sets extractNativeLibs=true (1.4.6); emulator
+  install.txt is the proof to check, a green workflow alone is not
+  (the test script does not fail on install failure).
