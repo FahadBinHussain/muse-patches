@@ -943,7 +943,12 @@ val musePhoneBrowser = bytecodePatch(
         // trail to the clipboard (PhoneBrowserDiag). No behavior
         // change; hooks only observe. Constructor hooks pass p1..
         // (initialized params), never uninitialized this.
-        LocalBrowserDispatchFingerprint.matchSingle()
+        val dispatchMatch = LocalBrowserDispatchFingerprint.matchSingle()
+        println("Phone browser diag dispatch match class=" +
+            dispatchMatch.originalClassDef.type +
+            " classDefByOrNull=" + classDefByOrNull(dispatchMatch.originalClassDef.type) +
+            " mutableOrNull=" + mutableClassDefByOrNull(dispatchMatch.originalClassDef.type) +
+            " classDefs=" + classDefs.size)
         val diag = "Lluvztroy/muse/phonebrowser/PhoneBrowserDiag;"
         fun mark(type: String, id: String, helper: String) {
             method(type, id).addInstructions(0,
