@@ -864,6 +864,7 @@ val musePhoneBrowser = bytecodePatch(
 ) {
     compatibleWith(phoneBrowserCompatibility)
     dependsOn(musePhoneBrowserResources, musePhoneBrowserManifest)
+    extendWith("muse/phonebrowser.dex")
     execute {
         requirePhoneBrowserInput(packageMetadata)
         // LX/9Yf;->A01(String)Z = split-present check against
@@ -895,6 +896,36 @@ val musePhoneBrowser = bytecodePatch(
             return-object v0
         """.trimIndent())
         println("Phone browser Voltron load bypassed; engine loads from bundled lib/.")
+        // Bundle 1.4.9: bypassing the Voltron load also skips
+        // registerApplicationSplit, so SoLoader has no browser_engine
+        // split source when engine create (LX/CJz) resolves the .so
+        // path, and tasks register then get lost to cloud (1.4.8 on
+        // device). Install an early init helper at application attach
+        // that loads the bundled .so from nativeLibraryDir, sets the
+        // UniFFI libraryOverride properties, initializes UniffiLib
+        // (JNA register + checksums) and marks LX/8jO.A01 so engine
+        // create skips SoLoader path resolution. It logs loudly under
+        // MusePhoneBrowser; the emulator proof greps for SUCCESS.
+        val installRef = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
+            "Lluvztroy/muse/phonebrowser/PhoneBrowserEngineInit;", "install",
+            listOf("Landroid/content/Context;"), "V")
+        val attach = ApplicationFingerprint.matchOrNull()
+        if (attach != null) {
+            val appTarget = method(attach.originalClassDef.type, attach.originalMethod.id())
+            val contextRegister = appTarget.implementation!!.registerCount - 1
+            appTarget.implementation!!.addInstruction(0,
+                com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
+                    Opcode.INVOKE_STATIC_RANGE, contextRegister, 1, installRef))
+            println("Phone browser engine init installed in AuraApplication.attachBaseContext.")
+        } else {
+            val onCreate = ApplicationOnCreateFingerprint.matchSingle()
+            val appTarget = method(onCreate.originalClassDef.type, onCreate.originalMethod.id())
+            val thisRegister = appTarget.implementation!!.registerCount - 1
+            appTarget.implementation!!.addInstruction(0,
+                com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
+                    Opcode.INVOKE_STATIC_RANGE, thisRegister, 1, installRef))
+            println("Phone browser engine init installed in AuraApplication.onCreate.")
+        }
     }
 }
 

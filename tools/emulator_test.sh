@@ -54,6 +54,8 @@ shot 04-settings-scrolled2
 echo "=== logcat ==="
 adb logcat -d > evidence/logcat.txt || true
 grep -i "MuseAutoApprove" evidence/logcat.txt || echo "NO MuseAutoApprove log lines"
+grep "MusePhoneBrowser" evidence/logcat.txt || echo "NO MusePhoneBrowser log lines"
+grep -q "MusePhoneBrowser.*engine init SUCCESS" evidence/logcat.txt || { echo "LOUD: phone browser engine init did not succeed in logcat"; exit 1; }
 grep -iE "browser_engine|local_browser|Split loaded for built-in|engine_not_installed" evidence/logcat.txt | head -40 || echo "NO browser engine log lines"
 if grep -qE "Error loading downloadable module metadata|is not present in downloadable metadata map|VoltronMetadataAccessException" evidence/logcat.txt; then
   echo "LOUD: Voltron metadata load failed in logcat"; exit 1

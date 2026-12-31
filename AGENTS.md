@@ -71,3 +71,13 @@
   LocalBrowserEngineModule.A02 (early Unit return); UniFFI JNA
   preloads the bundled lib/ .so via System.loadLibrary from
   nativeLibraryDir (extractNativeLibs=true).
+- engine init (bundle 1.4.9): bypassing the Voltron load also skips
+  registerApplicationSplit, so SoLoader has no browser_engine split
+  source when engine create (LX/CJz) resolves the .so path through
+  SoLoader sources and sets UniFFI libraryOverride; tasks register
+  then get lost to cloud (1.4.8 on device). the patch installs
+  PhoneBrowserEngineInit at application attach: load bundled .so from
+  nativeLibraryDir, set libraryOverride properties, initialize
+  UniffiLib (JNA register + checksums), mark LX/8jO.A01 so CJz skips
+  SoLoader path resolution. logs MusePhoneBrowser, emulator proof
+  greps engine init SUCCESS and fails loud without it.
