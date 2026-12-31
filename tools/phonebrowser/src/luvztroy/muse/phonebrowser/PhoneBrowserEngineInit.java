@@ -89,7 +89,7 @@ public final class PhoneBrowserEngineInit {
             // Mark stock engine-create library init as done (LX/8jO.A01)
             // so LX/CJz skips SoLoader path resolution, which has no
             // registered browser_engine split source on patched builds.
-            Class<?> initState = Class.forName("LX.8jO", true,
+            Class<?> initState = Class.forName("X.8jO", true,
                     PhoneBrowserEngineInit.class.getClassLoader());
             Field initialized = initState.getDeclaredField("A01");
             initialized.setAccessible(true);
