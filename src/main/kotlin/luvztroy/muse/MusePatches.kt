@@ -299,15 +299,6 @@ private object ApplicationOnCreateFingerprint : Fingerprint(
     returnType = "V",
     parameters = emptyList()
 )
-// Local-browser classes live in classes5.dex, which the patcher only
-// decodes when a fingerprint matches inside it; without this the
-// diag hooks' mutableClassDefBy returns null (bundle 1.4.10 first CI).
-private object LocalBrowserDispatchFingerprint : Fingerprint(
-    definingClass = "Lcom/facebook/aura/localbrowser/LocalBrowserEndpointNodeHandler;",
-    name = "AGJ",
-    returnType = "Ljava/lang/Object;",
-    parameters = listOf("L", "L")
-)
 private object PermissionsRepositoryStartFingerprint : Fingerprint(
     definingClass = "Lcom/facebook/aura/gateway/HatchAgentPermissionsRepository;",
     name = "start",
@@ -944,20 +935,30 @@ val musePhoneBrowser = bytecodePatch(
         // change; hooks only observe. Constructor hooks pass p1..
         // (initialized params), never uninitialized this.
         val diag = "Lluvztroy/muse/phonebrowser/PhoneBrowserDiag;"
-        // mutableClassDefBy NPEs for classes5 local-browser classes
-        // even after a fingerprint match (1.4.10 CI); hook through
-        // per-method fingerprints instead, match.method is mutable.
+        // Inline smali cannot reference extension-dex classes
+        // (InlineSmaliCompiler NPE, classDef null, 1.4.10 CI), so
+        // build invoke-static/range instructions directly, like the
+        // engine-init install hook above.
         fun mark(type: String, name: String, ret: String,
-                 params: List<String>, helper: String, smali: String) {
-            Fingerprint(definingClass = type, name = name,
-                returnType = ret, parameters = params)
-                .matchSingle().method.addInstructions(0, smali)
+                 params: List<String>, helper: String,
+                 helperParams: List<String>, startOffset: Int) {
+            val matched = Fingerprint(definingClass = type, name = name,
+                returnType = ret, parameters = params).matchSingle()
+            val impl = matched.method.implementation!!
+            val paramWords = params.sumOf { if (it == "J" || it == "D") 2 else 1 }
+            val isStatic = matched.method.accessFlags and 0x8 != 0
+            val p0 = impl.registerCount - paramWords - if (isStatic) 0 else 1
+            val ref = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
+                diag, helper, helperParams, "V")
+            impl.addInstruction(0,
+                com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
+                    Opcode.INVOKE_STATIC_RANGE, p0 + startOffset,
+                    helperParams.size, ref))
             println("Phone browser diag mark $helper on $type->$name")
         }
         fun markP0(type: String, name: String, ret: String,
                    params: List<String>, helper: String) =
-            mark(type, name, ret, params, helper,
-                "invoke-static {p0}, $diag->$helper(Ljava/lang/Object;)V")
+            mark(type, name, ret, params, helper, listOf("Ljava/lang/Object;"), 0)
         val handler = "Lcom/facebook/aura/localbrowser/LocalBrowserEndpointNodeHandler;"
         val endpoint = "Lcom/facebook/aura/localbrowser/LocalBrowserEndpoint;"
         val runtime = "Lcom/facebook/aura/localbrowser/LocalBrowserRuntime;"
@@ -965,36 +966,33 @@ val musePhoneBrowser = bytecodePatch(
         val obj = "Ljava/lang/Object;"
         val cont = "LX/2XS;"
         val json = "Lkotlinx/serialization/json/JsonObject;"
+        val str = "Ljava/lang/String;"
+        val map = "Ljava/util/Map;"
+        val thr = "Ljava/lang/Throwable;"
         markP0(handler, "AGJ", obj, listOf("LX/B9I;", cont), "markDispatch")
         markP0(endpoint, "A02", obj, listOf(endpoint, "LX/B9I;", cont, "Lkotlin/jvm/functions/Function1;", json, "J"), "markEndpointA02")
         markP0(endpoint, "A03", obj, listOf(endpoint, "LX/B9I;", cont, json, "J"), "markEndpointA03")
         markP0(endpoint, "A04", obj, listOf(endpoint, "LX/B9I;", cont, json, "J"), "markEndpointA04")
         markP0(endpoint, "A0A", obj, listOf("LX/B9I;", cont, "J"), "markEndpointA0A")
         markP0(endpoint, "A0F", "V", listOf(json), "markEndpointA0F")
-        markP0(runtime, "A01", obj, listOf("Landroid/content/Context;", runtime, "Lcom/facebook/aura/localbrowser/LocalBrowserTask;", "Ljava/lang/String;", cont, "J"), "markRuntimeSession")
-        markP0(runtime, "A03", obj, listOf(runtime, "Ljava/lang/String;", cont), "markRuntimeLoad")
+        markP0(runtime, "A01", obj, listOf("Landroid/content/Context;", runtime, "Lcom/facebook/aura/localbrowser/LocalBrowserTask;", str, cont, "J"), "markRuntimeSession")
+        markP0(runtime, "A03", obj, listOf(runtime, str, cont), "markRuntimeLoad")
         markP0(runtime, "A04", obj, listOf(runtime, cont, "J"), "markRuntimePrepare")
         markP0(runtime, "A05", obj, listOf(runtime, cont, "Lkotlin/jvm/functions/Function1;"), "markRuntimeCreate")
         markP0(connection, "A0F", obj, listOf(cont, "J"), "markConnectionPrepare")
         markP0(connection, "A03", obj, listOf(connection, cont, "J"), "markConnectionA03")
         mark("Lcom/facebook/aura/localbrowser/LocalBrowserEndpointFailure;",
             "<init>", "V",
-            listOf("Ljava/lang/String;", "Z", "Ljava/lang/String;", "Ljava/lang/String;", "Ljava/util/Map;", "Ljava/util/Map;", "Ljava/util/Map;", "I", "LX/07n;"),
-            "endpointFailure",
-            "invoke-static/range {p1 .. p8}, $diag->endpointFailure(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;I)V")
+            listOf(str, "Z", str, str, map, map, map, "I", "LX/07n;"),
+            "endpointFailure", listOf(str, "Z", str, str, map, map, map, "I"), 1)
         mark("Lcom/facebook/aura/localbrowser/core/BrowserEngineCreateFailure;",
-            "<init>", "V", listOf("Ljava/lang/String;", "Ljava/lang/Throwable;"),
-            "createFailure",
-            "invoke-static {p1, p2}, $diag->createFailure(Ljava/lang/String;Ljava/lang/Throwable;)V")
+            "<init>", "V", listOf(str, thr),
+            "createFailure", listOf(str, thr), 1)
         mark("Lcom/facebook/aura/localbrowser/LocalBrowserEngineUnavailable;",
-            "<init>", "V",
-            listOf("Ljava/lang/String;", "Ljava/lang/String;", "Ljava/lang/Throwable;", "Ljava/util/Map;", "Ljava/util/Map;"),
-            "engineUnavailable",
-            "invoke-static/range {p1 .. p5}, $diag->engineUnavailable(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;Ljava/util/Map;)V")
-        mark(runtime, "A0D", "V",
-            listOf(runtime, "Ljava/lang/String;", "Ljava/lang/Throwable;"),
-            "runtimeDisabled",
-            "invoke-static {p0, p1, p2}, $diag->runtimeDisabled(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/Throwable;)V")
+            "<init>", "V", listOf(str, str, thr, map, map),
+            "engineUnavailable", listOf(str, str, thr, map, map), 1)
+        mark(runtime, "A0D", "V", listOf(runtime, str, thr),
+            "runtimeDisabled", listOf(obj, str, thr), 0)
         println("Phone browser diag failure hooks installed.")
     }
 }
