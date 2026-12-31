@@ -891,7 +891,7 @@ val musePhoneBrowser = bytecodePatch(
             "Lcom/facebook/aura/localbrowser/LocalBrowserEngineModule;",
             "A02(LX/9Yn;Ljava/lang/String;LX/2XS;)Ljava/lang/Object;")
         load.addInstructions(0, """
-            sget-object v0, Lkotlin/Unit;->INSTANCE Lkotlin/Unit;
+            sget-object v0, Lkotlin/Unit;->INSTANCE:Lkotlin/Unit;
             return-object v0
         """.trimIndent())
         println("Phone browser Voltron load bypassed; engine loads from bundled lib/.")
