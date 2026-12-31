@@ -49,3 +49,11 @@
   phone-browser patch sets extractNativeLibs=true (1.4.6); emulator
   install.txt is the proof to check, a green workflow alone is not
   (the test script does not fail on install failure).
+- built-in Voltron native libs (bundle 1.4.7): declaring a module
+  built_in + libs.txt is not enough. SoLoader
+  registerApplicationSplit (LX/9Zn;->A03) registers an
+  ExtractFromApkSoSource matching
+  ^assets/<module>/([^/]+)/([^/]+\.so)$ and skips the lib/ scan for
+  base.apk, so the engine .so must also be at
+  assets/browser_engine/arm64-v8a/. with only lib/ (1.4.6) the phone
+  browser registered as available but every task was lost to cloud.

@@ -767,7 +767,14 @@ val museJsonFlags = bytecodePatch(
 // assets/app_modules/contents/browser_engine.json) into lib/, declare
 // browser_engine built_in in app_modules.json, and report the split as
 // present. The built-in loader only opens assets/browser_engine/
-// libs.txt (existence check, contents not parsed on that path).
+// libs.txt (existence check, contents not parsed on that path), but
+// SoLoader registerApplicationSplit (LX/9Zn;->A03) then registers an
+// ExtractFromApkSoSource with regex
+// ^assets/browser_engine/([^/]+)/([^/]+\.so)$ for built-in modules:
+// the .so must ALSO live under assets/browser_engine/<abi>/ or the
+// asset-libs source is empty, the engine never loads, and browser
+// tasks register then get lost to cloud (bundle 1.4.6 on device).
+// lib/ copy stays for System/JNA loadLibrary via nativeLibraryDir.
 private val phoneBrowserCompatibility = Compatibility(
     packageName = ORIGINAL, name = "Muse", apkFileType = ApkFileType.APK_REQUIRED,
     targets = listOf(AppTarget(version = "21.0.0.28.138", versionCode = 1062601821, minSdk = 29))
@@ -782,11 +789,13 @@ private fun requirePhoneBrowserInput(metadata: PackageMetadata) {
 private val musePhoneBrowserResources = rawResourcePatch {
     execute {
         requirePhoneBrowserInput(packageMetadata)
+        val soBytes = asset("browser_engine/libhatch_browser_core_uniffi.so").use { it.readBytes() }
         val so = get("lib/arm64-v8a/libhatch_browser_core_uniffi.so", true)
         so.parentFile.mkdirs()
-        asset("browser_engine/libhatch_browser_core_uniffi.so").use { input ->
-            so.outputStream().use { output -> input.copyTo(output) }
-        }
+        so.writeBytes(soBytes)
+        val assetSo = get("assets/browser_engine/arm64-v8a/libhatch_browser_core_uniffi.so", true)
+        assetSo.parentFile.mkdirs()
+        assetSo.writeBytes(soBytes)
         val libs = get("assets/browser_engine/libs.txt", true)
         libs.parentFile.mkdirs()
         asset("browser_engine/libs.txt").use { input ->
