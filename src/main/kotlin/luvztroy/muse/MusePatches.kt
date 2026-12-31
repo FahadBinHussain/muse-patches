@@ -624,7 +624,26 @@ val museAutoApprove = bytecodePatch(
         val installRef = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
             "Lluvztroy/muse/autoapprove/AutoApprove;", "install",
             listOf("Ljava/lang/Object;"), "V")
-        target.implementation!!.addInstruction(0,
+        // v21 hooks <init>: `this` is uninitialized until the super
+        // constructor runs, so passing it to install(Object) at index 0
+        // is a VerifyError (register v17 Uninitialized This, expected
+        // Object; crashed 1.4.4 on device once the repository was
+        // actually constructed). Insert before the final return-void
+        // instead, when the repository is fully constructed.
+        val insertIndex = if (isV21) {
+            val instructions = target.implementation!!.instructions
+            val superInit = instructions.indices.singleOrNull { index ->
+                instructions[index].opcode == Opcode.INVOKE_DIRECT &&
+                    ref(instructions[index]) == "Ljava/lang/Object;-><init>()V"
+            } ?: throw PatchException("Repository super constructor call not found; unsupported build")
+            if (instructions.last().opcode != Opcode.RETURN_VOID ||
+                instructions.count { it.opcode == Opcode.RETURN_VOID } != 1 ||
+                superInit >= instructions.lastIndex) {
+                throw PatchException("Repository constructor shape changed; unsupported build")
+            }
+            instructions.lastIndex
+        } else 0
+        target.implementation!!.addInstruction(insertIndex,
             com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
                 Opcode.INVOKE_STATIC_RANGE, thisRegister, 1, installRef))
         println("Auto-approve watcher installed in HatchAgentPermissionsRepository." + if (isV21) "<init> (v21)" else "start")

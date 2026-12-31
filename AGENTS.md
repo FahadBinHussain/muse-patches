@@ -35,3 +35,10 @@
   .so source: universal 21.0.0.28.138 variant (131.69 MB, sha256
   8f4371a5...), .so sha256 d5a7e542... verified against
   assets/app_modules/contents/browser_engine.json in the base apk.
+- constructor hooks: never pass `this` to a helper at instruction 0 of
+  a `<init>`; it is uninitialized until the super constructor call and
+  ART rejects the class (VerifyError, Uninitialized This). the v21
+  auto-approve hook in HatchAgentPermissionsRepository.<init> crashed
+  bundle 1.4.4 on device this way (the logged-out emulator never
+  constructed the repository, so CI proof missed it); install before
+  the final return-void instead (fixed 1.4.5).
