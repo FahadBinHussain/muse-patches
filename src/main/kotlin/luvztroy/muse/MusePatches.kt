@@ -947,8 +947,7 @@ val musePhoneBrowser = bytecodePatch(
         println("Phone browser diag dispatch match class=" +
             dispatchMatch.originalClassDef.type +
             " classDefByOrNull=" + classDefByOrNull(dispatchMatch.originalClassDef.type) +
-            " mutableOrNull=" + mutableClassDefByOrNull(dispatchMatch.originalClassDef.type) +
-            " classDefs=" + classDefs.size)
+            " mutableOrNull=" + mutableClassDefByOrNull(dispatchMatch.originalClassDef.type) )
         val diag = "Lluvztroy/muse/phonebrowser/PhoneBrowserDiag;"
         fun mark(type: String, id: String, helper: String) {
             method(type, id).addInstructions(0,
