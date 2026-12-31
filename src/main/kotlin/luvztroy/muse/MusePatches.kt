@@ -886,16 +886,28 @@ val musePhoneBrowser = bytecodePatch(
         // browser_engine and awaits it. That task can never succeed on a
         // patched build (REMOTE packaging, no split file), so complete
         // immediately; UniFFI JNA loads the bundled lib/ .so itself via
-        // System.loadLibrary from nativeLibraryDir. Returning Unit is
-        // the normal suspend completion value its callers expect.
+        // System.loadLibrary from nativeLibraryDir.
+        // Bundle 1.4.16 root cause: A02 does NOT return Unit. Its
+        // caller A01 (dex-verified, classes2) does
+        // check-cast Throwable on the result and treats null as
+        // load success, non-null as the EngineUnavailable to
+        // reinstall/throw. Bundles 1.4.8-1.4.15 returned
+        // Unit.INSTANCE here, so every engine load threw
+        // ClassCastException (Unit cannot be cast to Throwable),
+        // which is not IOException, so runtime A04 prepare did
+        // not convert it to an EndpointFailure; it propagated
+        // uncaught through blocked-policy A02 -> endpoint A0A
+        // inventory -> router -> AGJ -> dispatch, no RESULT, no
+        // failure constructor, server retried inventory and the
+        // task was lost to cloud. Return null = load success.
         val load = method(
             "Lcom/facebook/aura/localbrowser/LocalBrowserEngineModule;",
             "A02(LX/9Yn;Ljava/lang/String;LX/2XS;)Ljava/lang/Object;")
         load.addInstructions(0, """
-            sget-object v0, Lkotlin/Unit;->INSTANCE:Lkotlin/Unit;
+            const/4 v0, 0x0
             return-object v0
         """.trimIndent())
-        println("Phone browser Voltron load bypassed; engine loads from bundled lib/.")
+        println("Phone browser Voltron load bypassed (null = load success); engine loads from bundled lib/.")
         // Bundle 1.4.9: bypassing the Voltron load also skips
         // registerApplicationSplit, so SoLoader has no browser_engine
         // split source when engine create (LX/CJz) resolves the .so

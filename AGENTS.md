@@ -190,3 +190,22 @@
   and A04 (SDK capabilities always included), and reports
   registration FIXED on its own short line. Phone proof still
   Fahad's; do not claim fixed until a task runs on device.
+- engine load return value (bundle 1.4.16, root cause of the
+  whole inventory loop): LocalBrowserEngineModule.A02 does not
+  return Unit. Caller A01 check-casts the result to Throwable;
+  null = load success, non-null = EngineUnavailable. The
+  1.4.8 Voltron bypass returned Unit.INSTANCE, so every load
+  threw ClassCastException, not IOException, so runtime A04
+  prepare never converted it to EndpointFailure; it propagated
+  uncaught through blocked-policy A02 -> endpoint A0A -> router
+  -> AGJ -> dispatch: no RESULT, no failure ctor, no endpoint
+  A05/A0J, server inventory retry, task lost to cloud. Gate
+  diag on 1.4.15 (gen=2 bool=true invokeGen=2, FIXED true)
+  proved registration/gate were fine and death was before
+  endpoint A05, i.e. in prepare/load. Fix: A02 early-returns
+  null. Lesson: an early-return bypass must match the exact
+  value the caller casts/expects, verified in caller smali,
+  never assumed Unit. Diag resumeCheck also fixed: result
+  fields are obfuscated (CcJ.A03) and hold Result.Failure
+  wrappers, so scan all fields and unwrap. Phone proof still
+  Fahad's; do not claim fixed until a task runs on device.

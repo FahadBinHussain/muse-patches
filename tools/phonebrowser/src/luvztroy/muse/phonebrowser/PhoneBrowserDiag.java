@@ -199,25 +199,53 @@ public final class PhoneBrowserDiag {
      * copy the exact stack to the clipboard.
      */
     public static void resumeCheck(String where, Object cont) {
+        // 1.4.16: continuation result fields are obfuscated
+        // (CcJ.A03 etc, not "result") and the value is a kotlin
+        // Result.Failure wrapper, not a Throwable, so the 1.4.15
+        // capture never fired on device. Scan every field for a
+        // Throwable or a Failure wrapper (its exception field).
         try {
             Class<?> cls = cont.getClass();
             while (cls != null) {
-                try {
-                    java.lang.reflect.Field f =
-                            cls.getDeclaredField("result");
-                    f.setAccessible(true);
-                    Object result = f.get(cont);
-                    if (result instanceof Throwable) {
-                        report("THROWABLE at " + where + " resume: "
-                                + stack((Throwable) result));
+                for (java.lang.reflect.Field f
+                        : cls.getDeclaredFields()) {
+                    try {
+                        f.setAccessible(true);
+                        Object value = f.get(cont);
+                        Throwable found = unwrap(value);
+                        if (found != null) {
+                            report("THROWABLE at " + where
+                                    + " resume field " + f.getName()
+                                    + ": " + stack(found));
+                            return;
+                        }
+                    } catch (Throwable ignored) {
                     }
-                    return;
-                } catch (NoSuchFieldException e) {
-                    cls = cls.getSuperclass();
                 }
+                cls = cls.getSuperclass();
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    private static Throwable unwrap(Object value) {
+        if (value instanceof Throwable) {
+            return (Throwable) value;
+        }
+        if (value != null && value.getClass().getName()
+                .endsWith("Result$Failure")) {
+            try {
+                java.lang.reflect.Field f = value.getClass()
+                        .getDeclaredField("exception");
+                f.setAccessible(true);
+                Object e = f.get(value);
+                if (e instanceof Throwable) {
+                    return (Throwable) e;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     /** Handler AGJ entry with continuation (handler, b9i, cont). */
@@ -247,7 +275,8 @@ public final class PhoneBrowserDiag {
                     : "gen=" + getField(dca, "A00")
                             + " bool=" + getField(dca, "A01"));
             out.append(" endpointGen=").append(getField(endpoint, "A0J"));
-            out.append(" invokeGen=").append(getField(b9i, "A00"));
+            out.append(" invokeGen=").append(b9i == null ? "resume"
+                    : getField(b9i, "A00"));
             Object blocked = getField(endpoint, "A08");
             out.append(" blockedEngine=")
                     .append(blocked != null
