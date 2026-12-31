@@ -59,9 +59,10 @@ if grep -qE "Error loading downloadable module metadata|is not present in downlo
   echo "LOUD: Voltron metadata load failed in logcat"; exit 1
 fi
 echo "=== extracted native libs ==="
-LIBDIR=$(adb shell dumpsys package "$PKG" | grep -m1 legacyNativeLibraryDir | sed 's/.*=//' | tr -d '\r')
-echo "legacyNativeLibraryDir=$LIBDIR"
-adb shell ls "$LIBDIR/arm64" 2>&1 | tee evidence/native-libs.txt || true
+APKPATH=$(adb shell pm path "$PKG" | head -1 | sed 's/^package://' | tr -d '\r')
+LIBDIR="$(dirname "$APKPATH")/lib/arm64"
+echo "apk=$APKPATH nativeLibDir=$LIBDIR"
+adb shell ls "$LIBDIR" 2>&1 | tee evidence/native-libs.txt || true
 grep -q "libhatch_browser_core_uniffi.so" evidence/native-libs.txt || { echo "LOUD: engine .so not extracted to nativeLibraryDir"; exit 1; }
 adb shell dumpsys package "$PKG" | grep -iE "split|browser" | head -20 || true
 grep -iE "FATAL EXCEPTION|AndroidRuntime" evidence/logcat.txt | head -20 || true
