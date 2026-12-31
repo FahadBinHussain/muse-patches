@@ -154,3 +154,22 @@
   policy state (engine/unavailable/policyBytes/policyEngines)
   in the diag line. Phone proof still Fahad's; do not claim
   fixed until a task runs on device.
+- client_default gate (bundle 1.4.14): 1.4.13 on device
+  registered client_enabled=true but client_default=false and
+  background_start=false, policyBytes null, engine=false at
+  every blocked-policy A02 entry, RESULT line never in paste,
+  server inventory-only. Dex-verified LX/7VY case 3:
+  client_default = MC flag C11916lh.A02 (only when no
+  eligibility blocker string), background_start =
+  foreground-service state LX/7N9.A01, wake_push = MC A07.
+  create_target requires policyBytes != null
+  (blocked_policy_uninstalled), and policy bytes only arrive
+  via the server browser.task.blocked_policy mutation, so
+  policy install is downstream of the server deciding to use
+  the device. 1.4.14 forces client_default and
+  background_start true in the registration metadata map at
+  protocol A02 entry (PhoneBrowserDiag.registrationParams,
+  map put, field-replace copy if immutable); real policy
+  still server-sent, never synthesized. Blocked-policy diag
+  now carries instance identity hash. Phone proof still
+  Fahad's; do not claim fixed until a task runs on device.

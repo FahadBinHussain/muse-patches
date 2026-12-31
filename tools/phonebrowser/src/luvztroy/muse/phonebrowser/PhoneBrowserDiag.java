@@ -286,15 +286,68 @@ public final class PhoneBrowserDiag {
     }
 
     /** Registration params object; dump browser_endpoint_*
-     *  metadata entries and boolean fields by reflection. */
+     *  metadata entries and boolean fields by reflection.
+     *  1.4.14 fix: dex-verified LX/7VY case 3 sets
+     *  browser_endpoint_client_default from MC flag
+     *  C11916lh.A02 and browser_endpoint_background_start from
+     *  the foreground-service state flow LX/7N9.A01. On device
+     *  (1.4.13) both registered false while client_enabled was
+     *  true, and the server then only ever sent
+     *  browser.task.inventory, never the blocked_policy /
+     *  register / create_target mutations, so policyBytes stayed
+     *  null and every task was lost to cloud. Force both true in
+     *  the metadata map before the register_capabilities send;
+     *  the real blocked policy still arrives from the server. */
     public static void registrationParams(Object params) {
         StringBuilder out = new StringBuilder("REGISTRATION PARAMS");
         try {
+            fixRegistration(params, out, 0);
             dumpFields(params, out, 0);
         } catch (Throwable t) {
             out.append(" dump failed ").append(t);
         }
         report(trunc(out.toString(), 3000));
+    }
+
+    private static void fixRegistration(Object target,
+            StringBuilder out, int depth) throws Exception {
+        if (target == null || depth > 2) {
+            return;
+        }
+        for (java.lang.reflect.Field f
+                : target.getClass().getDeclaredFields()) {
+            f.setAccessible(true);
+            Object value = f.get(target);
+            if (value instanceof Map) {
+                Map<?, ?> map = (Map<?, ?>) value;
+                if (map.containsKey("browser_endpoint_client_default")) {
+                    try {
+                        @SuppressWarnings("unchecked")
+                        Map<Object, Object> mutable =
+                                (Map<Object, Object>) map;
+                        mutable.put("browser_endpoint_client_default",
+                                "true");
+                        mutable.put(
+                                "browser_endpoint_background_start",
+                                "true");
+                        out.append(" FIXED client_default/background_start=true");
+                    } catch (Throwable t) {
+                        java.util.LinkedHashMap<Object, Object> copy =
+                                new java.util.LinkedHashMap<>(map);
+                        copy.put("browser_endpoint_client_default",
+                                "true");
+                        copy.put("browser_endpoint_background_start",
+                                "true");
+                        f.set(target, copy);
+                        out.append(" FIXED(client_default/background_start=true,map-replaced)");
+                    }
+                }
+            } else if (value != null && depth < 2
+                    && !value.getClass().getName()
+                            .startsWith("java.")) {
+                fixRegistration(value, out, depth + 1);
+            }
+        }
     }
 
     private static void dumpFields(Object target, StringBuilder out,
@@ -339,7 +392,7 @@ public final class PhoneBrowserDiag {
     public static void markBlockedPolicy(Object o) {
         // 1.4.13: include policy state; A00 engine, A01 unavailable,
         // A02 installed policy bytes, A05 engines with policy.
-        String state = "";
+        String state = " id=" + System.identityHashCode(o);
         try {
             java.lang.reflect.Field f;
             f = o.getClass().getDeclaredField("A00"); f.setAccessible(true);

@@ -1102,6 +1102,21 @@ val musePhoneBrowser = bytecodePatch(
             returnType = "V", parameters = listOf("J", "Z")).matchSingle()
         dca.method.addInstructions(0, "const/4 p3, 0x1")
         println("Phone browser SDK capabilities gate forced on (DCa).")
+        // Bundle 1.4.14: 1.4.13 on device registered
+        // client_enabled=true, client_default=false,
+        // background_start=false, policyBytes null, server
+        // inventory-only, task lost to cloud. Dex-verified
+        // LX/7VY case 3: client_default is MC flag
+        // C11916lh.A02, background_start is foreground-service
+        // state LX/7N9.A01. create_target requires installed
+        // policy bytes, which only arrive via the server
+        // browser.task.blocked_policy mutation, so policy
+        // install is downstream of the server choosing the
+        // device. registrationParams (protocol A02 hook above)
+        // now forces client_default and background_start true
+        // in the metadata map before the send; the real policy
+        // is still server-sent, never synthesized.
+        println("Phone browser client_default/background_start forced true at registration.")
     }
 }
 
