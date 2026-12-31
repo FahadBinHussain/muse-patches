@@ -971,11 +971,13 @@ val musePhoneBrowser = bytecodePatch(
         val str = "Ljava/lang/String;"
         val map = "Ljava/util/Map;"
         val thr = "Ljava/lang/Throwable;"
-        markP0(handler, "AGJ", obj, listOf("LX/B9I;", cont), "markDispatch")
+        mark(handler, "AGJ", obj, listOf("LX/B9I;", cont),
+            "agjEntry", listOf(obj, obj, obj), 0)
         markP0(endpoint, "A02", obj, listOf(endpoint, "LX/B9I;", cont, "Lkotlin/jvm/functions/Function1;", json, "J"), "markEndpointA02")
         markP0(endpoint, "A03", obj, listOf(endpoint, "LX/B9I;", cont, json, "J"), "markEndpointA03")
         markP0(endpoint, "A04", obj, listOf(endpoint, "LX/B9I;", cont, json, "J"), "markEndpointA04")
-        markP0(endpoint, "A0A", obj, listOf("LX/B9I;", cont, "J"), "markEndpointA0A")
+        mark(endpoint, "A0A", obj, listOf("LX/B9I;", cont, "J"),
+            "endpointGate", listOf(obj, obj), 0)
         markP0(endpoint, "A0F", "V", listOf(json), "markEndpointA0F")
         markP0(runtime, "A01", obj, listOf("Landroid/content/Context;", runtime, "Lcom/facebook/aura/localbrowser/LocalBrowserTask;", str, cont, "J"), "markRuntimeSession")
         markP0(runtime, "A03", obj, listOf(runtime, str, cont), "markRuntimeLoad")
@@ -1117,6 +1119,66 @@ val musePhoneBrowser = bytecodePatch(
         // in the metadata map before the send; the real policy
         // is still server-sent, never synthesized.
         println("Phone browser client_default/background_start forced true at registration.")
+        // Bundle 1.4.15: 1.4.14 on device still inventory-only,
+        // same blocked-policy instance, policyBytes null, no
+        // RESULT (DCV constructor never fires, hook verified in
+        // patched dex), no endpoint-failure constructor, no
+        // runtime A05 create marker, no endpoint A05/A0J SDK
+        // capabilities marker. Dex-verified: A0A inventory
+        // either returns a JsonObject (handler wraps in DCV) or
+        // throws EndpointFailure/Serialization/Api, all caught
+        // in AGJ and wrapped in DCV; none happened, so a generic
+        // Throwable propagates uncaught through AGJ/dispatch and
+        // the server retries inventory. The SDK-capabilities
+        // gate (DCa != null && DCa.A01 && DCa.A00 == B9I.A00 in
+        // endpoint A0A inventory and A04 mutate) also never
+        // passed despite the 1.4.13 boolean force. Force the
+        // gate by NOP-ing its three branches in both methods,
+        // dump the gate inputs at A0A entry, and capture the
+        // exact Throwable from the continuation result field on
+        // AGJ/dispatch resume (PhoneBrowserDiag.resumeCheck).
+        for ((sig, gateParams) in listOf(
+            "A0A(LX/B9I;LX/2XS;J)Ljava/lang/Object;" to
+                listOf("LX/B9I;", cont, "J"),
+            "A04(Lcom/facebook/aura/localbrowser/LocalBrowserEndpoint;LX/B9I;LX/2XS;Lkotlinx/serialization/json/JsonObject;J)Ljava/lang/Object;" to
+                listOf(endpoint, "LX/B9I;", cont, json, "J"))) {
+            val gateMethod = Fingerprint(definingClass = endpoint,
+                name = sig.substringBefore("("), returnType = obj,
+                parameters = gateParams).matchSingle().method
+            val impl = gateMethod.implementation!!
+            var nopped = 0
+            for (i in impl.instructions.indices.take(900)) {
+                val insn = impl.instructions[i]
+                val ref = try {
+                    (insn as? ReferenceInstruction)?.reference?.toString() ?: ""
+                } catch (t: Throwable) {
+                    println("Phone browser SDK gate ref failed at $i in $sig: $t")
+                    ""
+                }
+                if (ref.startsWith("LX/DCa;->") ||
+                    ref == "LX/DCZ;->A00:LX/DCa;") {
+                    // Next conditional branch is a gate branch.
+                    for (j in i + 1..minOf(i + 4, impl.instructions.size - 1)) {
+                        val op = impl.instructions[j].opcode
+                        if (op == Opcode.IF_EQZ || op == Opcode.IF_NEZ ||
+                            op == Opcode.IF_EQ || op == Opcode.IF_NE) {
+                            try {
+                                impl.replaceInstruction(j,
+                                    com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction10x(Opcode.NOP))
+                            } catch (t: Throwable) {
+                                println("Phone browser SDK gate replace failed at $j in $sig: $t")
+                                throw t
+                            }
+                            nopped++
+                            break
+                        }
+                    }
+                }
+            }
+            println("Phone browser SDK gate branches NOP-ed in $sig: $nopped")
+            if (nopped != 3) throw PatchException(
+                "Expected 3 DCa gate branches in $sig, got $nopped")
+        }
     }
 }
 

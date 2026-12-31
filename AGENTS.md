@@ -173,3 +173,20 @@
   still server-sent, never synthesized. Blocked-policy diag
   now carries instance identity hash. Phone proof still
   Fahad's; do not claim fixed until a task runs on device.
+- inventory throwable capture (bundle 1.4.15): 1.4.14 on device
+  still inventory-only, same blocked-policy instance id,
+  policyBytes null, FIXED line truncated out of the paste, no
+  RESULT, no endpoint-failure, no runtime A05 create, no
+  endpoint A05/A0J marker. Hooks verified present and correct
+  in locally patched dex (DCV ctor, runtime A05, endpoint
+  failure ctor), so inventory truly never returns and never
+  throws a caught type: A0A returns JsonObject or throws
+  EndpointFailure/Serialization/Api, AGJ catches those and
+  wraps DCV; a generic Throwable must propagate uncaught
+  through AGJ/dispatch resume and the server retries
+  inventory. 1.4.15 captures it from the continuation result
+  field on AGJ/dispatch resume, dumps DCa gate inputs at A0A
+  entry, NOPs the three DCa gate branches in endpoint A0A
+  and A04 (SDK capabilities always included), and reports
+  registration FIXED on its own short line. Phone proof still
+  Fahad's; do not claim fixed until a task runs on device.

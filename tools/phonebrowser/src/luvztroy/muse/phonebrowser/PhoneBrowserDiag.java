@@ -183,6 +183,91 @@ public final class PhoneBrowserDiag {
         String handler = field(dispatch, "$handler");
         report("DISPATCH entry command=" + command + " id=" + id
                 + " handler=" + handler);
+        resumeCheck("dispatch", dispatch);
+    }
+
+    /**
+     * Bundle 1.4.15: on device (1.4.14) every inventory invoke
+     * resumes through AGJ and dispatch with no RESULT (DCV
+     * constructor), no endpoint-failure constructor and no
+     * runtime A05 create marker, so a generic Throwable is
+     * propagating out of the handler uncaught (AGJ only catches
+     * EndpointFailure/Serialization/Api/CharacterCoding) and
+     * the server retries inventory until the task is lost to
+     * cloud. Coroutine resume re-enters invokeSuspend/AGJ with
+     * the failure in the continuation result field; read it and
+     * copy the exact stack to the clipboard.
+     */
+    public static void resumeCheck(String where, Object cont) {
+        try {
+            Class<?> cls = cont.getClass();
+            while (cls != null) {
+                try {
+                    java.lang.reflect.Field f =
+                            cls.getDeclaredField("result");
+                    f.setAccessible(true);
+                    Object result = f.get(cont);
+                    if (result instanceof Throwable) {
+                        report("THROWABLE at " + where + " resume: "
+                                + stack((Throwable) result));
+                    }
+                    return;
+                } catch (NoSuchFieldException e) {
+                    cls = cls.getSuperclass();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Handler AGJ entry with continuation (handler, b9i, cont). */
+    public static void agjEntry(Object handler, Object b9i,
+            Object cont) {
+        report("dispatch AGJ received (endpoint handler)");
+        resumeCheck("AGJ", cont);
+    }
+
+    /**
+     * Endpoint A0A inventory entry (endpoint, b9i, cont, deadline
+     * is not passed). Dump the SDK-capabilities gate inputs:
+     * DCZ/DCa (generation + boolean), endpoint websocket
+     * generation A0J, invoke generation B9I.A00, blocked-policy
+     * engine/policyBytes. On device endpoint A05/runtime A0J
+     * never fired, so the gate (DCa != null && DCa.A01 &&
+     * DCa.A00 == B9I.A00) was false despite the 1.4.13 boolean
+     * force; 1.4.15 also NOPs the gate branches in A0A and the
+     * mutate path A04 so SDK capabilities are always included.
+     */
+    public static void endpointGate(Object endpoint, Object b9i) {
+        StringBuilder out = new StringBuilder("endpoint A0A gate");
+        try {
+            Object dcz = getField(endpoint, "A0A");
+            Object dca = dcz == null ? null : getField(dcz, "A00");
+            out.append(" dca=").append(dca == null ? "null"
+                    : "gen=" + getField(dca, "A00")
+                            + " bool=" + getField(dca, "A01"));
+            out.append(" endpointGen=").append(getField(endpoint, "A0J"));
+            out.append(" invokeGen=").append(getField(b9i, "A00"));
+            Object blocked = getField(endpoint, "A08");
+            out.append(" blockedEngine=")
+                    .append(blocked != null
+                            && getField(blocked, "A00") != null);
+            Object bytes = blocked == null ? null
+                    : getField(blocked, "A02");
+            out.append(" policyBytes=").append(bytes == null ? "null"
+                    : java.lang.reflect.Array.getLength(bytes));
+        } catch (Throwable t) {
+            out.append(" unreadable=").append(t);
+        }
+        report(out.toString());
+    }
+
+    private static Object getField(Object target, String name)
+            throws Exception {
+        java.lang.reflect.Field f =
+                target.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(target);
     }
 
     private static String field(Object target, String name) {
@@ -306,7 +391,13 @@ public final class PhoneBrowserDiag {
         } catch (Throwable t) {
             out.append(" dump failed ").append(t);
         }
-        report(trunc(out.toString(), 3000));
+        // 1.4.15: keep the dump short and report FIXED on its
+        // own line; the full params dump blew the 200-line trail
+        // and the FIXED line never survived the paste (1.4.14).
+        report(trunc(out.toString(), 1200));
+        if (out.toString().contains("FIXED")) {
+            report("REGISTRATION FIXED client_default/background_start=true");
+        }
     }
 
     private static void fixRegistration(Object target,
