@@ -943,45 +943,58 @@ val musePhoneBrowser = bytecodePatch(
         // trail to the clipboard (PhoneBrowserDiag). No behavior
         // change; hooks only observe. Constructor hooks pass p1..
         // (initialized params), never uninitialized this.
-        val dispatchMatch = LocalBrowserDispatchFingerprint.matchSingle()
-        println("Phone browser diag dispatch match class=" +
-            dispatchMatch.originalClassDef.type +
-            " classDefByOrNull=" + classDefByOrNull(dispatchMatch.originalClassDef.type) +
-            " mutableOrNull=" + mutableClassDefByOrNull(dispatchMatch.originalClassDef.type) )
         val diag = "Lluvztroy/muse/phonebrowser/PhoneBrowserDiag;"
-        fun mark(type: String, id: String, helper: String) {
-            method(type, id).addInstructions(0,
-                "invoke-static {p0}, $diag->$helper(Ljava/lang/Object;)V")
-            println("Phone browser diag mark $helper on $type->$id")
+        // mutableClassDefBy NPEs for classes5 local-browser classes
+        // even after a fingerprint match (1.4.10 CI); hook through
+        // per-method fingerprints instead, match.method is mutable.
+        fun mark(type: String, name: String, ret: String,
+                 params: List<String>, helper: String, smali: String) {
+            Fingerprint(definingClass = type, name = name,
+                returnType = ret, parameters = params)
+                .matchSingle().method.addInstructions(0, smali)
+            println("Phone browser diag mark $helper on $type->$name")
         }
+        fun markP0(type: String, name: String, ret: String,
+                   params: List<String>, helper: String) =
+            mark(type, name, ret, params, helper,
+                "invoke-static {p0}, $diag->$helper(Ljava/lang/Object;)V")
         val handler = "Lcom/facebook/aura/localbrowser/LocalBrowserEndpointNodeHandler;"
         val endpoint = "Lcom/facebook/aura/localbrowser/LocalBrowserEndpoint;"
         val runtime = "Lcom/facebook/aura/localbrowser/LocalBrowserRuntime;"
         val connection = "Lcom/facebook/aura/localbrowser/LocalBrowserConnection;"
-        mark(handler, "AGJ(LX/B9I;LX/2XS;)Ljava/lang/Object;", "markDispatch")
-        mark(endpoint, "A02(Lcom/facebook/aura/localbrowser/LocalBrowserEndpoint;LX/B9I;LX/2XS;Lkotlin/jvm/functions/Function1;Lkotlinx/serialization/json/JsonObject;J)Ljava/lang/Object;", "markEndpointA02")
-        mark(endpoint, "A03(Lcom/facebook/aura/localbrowser/LocalBrowserEndpoint;LX/B9I;LX/2XS;Lkotlinx/serialization/json/JsonObject;J)Ljava/lang/Object;", "markEndpointA03")
-        mark(endpoint, "A04(Lcom/facebook/aura/localbrowser/LocalBrowserEndpoint;LX/B9I;LX/2XS;Lkotlinx/serialization/json/JsonObject;J)Ljava/lang/Object;", "markEndpointA04")
-        mark(endpoint, "A0A(LX/B9I;LX/2XS;J)Ljava/lang/Object;", "markEndpointA0A")
-        mark(endpoint, "A0F(Lkotlinx/serialization/json/JsonObject;)V", "markEndpointA0F")
-        mark(runtime, "A01(Landroid/content/Context;Lcom/facebook/aura/localbrowser/LocalBrowserRuntime;Lcom/facebook/aura/localbrowser/LocalBrowserTask;Ljava/lang/String;LX/2XS;J)Ljava/lang/Object;", "markRuntimeSession")
-        mark(runtime, "A03(Lcom/facebook/aura/localbrowser/LocalBrowserRuntime;Ljava/lang/String;LX/2XS;)Ljava/lang/Object;", "markRuntimeLoad")
-        mark(runtime, "A04(Lcom/facebook/aura/localbrowser/LocalBrowserRuntime;LX/2XS;J)Ljava/lang/Object;", "markRuntimePrepare")
-        mark(runtime, "A05(Lcom/facebook/aura/localbrowser/LocalBrowserRuntime;LX/2XS;Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;", "markRuntimeCreate")
-        mark(connection, "A0F(LX/2XS;J)Ljava/lang/Object;", "markConnectionPrepare")
-        mark(connection, "A03(Lcom/facebook/aura/localbrowser/LocalBrowserConnection;LX/2XS;J)Ljava/lang/Object;", "markConnectionA03")
-        method("Lcom/facebook/aura/localbrowser/LocalBrowserEndpointFailure;",
-            "<init>(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;ILX/07n;)V")
-            .addInstructions(0, "invoke-static/range {p1 .. p8}, $diag->endpointFailure(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;I)V")
-        method("Lcom/facebook/aura/localbrowser/core/BrowserEngineCreateFailure;",
-            "<init>(Ljava/lang/String;Ljava/lang/Throwable;)V")
-            .addInstructions(0, "invoke-static {p1, p2}, $diag->createFailure(Ljava/lang/String;Ljava/lang/Throwable;)V")
-        method("Lcom/facebook/aura/localbrowser/LocalBrowserEngineUnavailable;",
-            "<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;Ljava/util/Map;)V")
-            .addInstructions(0, "invoke-static/range {p1 .. p5}, $diag->engineUnavailable(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;Ljava/util/Map;)V")
-        method(runtime,
-            "A0D(Lcom/facebook/aura/localbrowser/LocalBrowserRuntime;Ljava/lang/String;Ljava/lang/Throwable;)V")
-            .addInstructions(0, "invoke-static {p0, p1, p2}, $diag->runtimeDisabled(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/Throwable;)V")
+        val obj = "Ljava/lang/Object;"
+        val cont = "LX/2XS;"
+        val json = "Lkotlinx/serialization/json/JsonObject;"
+        markP0(handler, "AGJ", obj, listOf("LX/B9I;", cont), "markDispatch")
+        markP0(endpoint, "A02", obj, listOf(endpoint, "LX/B9I;", cont, "Lkotlin/jvm/functions/Function1;", json, "J"), "markEndpointA02")
+        markP0(endpoint, "A03", obj, listOf(endpoint, "LX/B9I;", cont, json, "J"), "markEndpointA03")
+        markP0(endpoint, "A04", obj, listOf(endpoint, "LX/B9I;", cont, json, "J"), "markEndpointA04")
+        markP0(endpoint, "A0A", obj, listOf("LX/B9I;", cont, "J"), "markEndpointA0A")
+        markP0(endpoint, "A0F", "V", listOf(json), "markEndpointA0F")
+        markP0(runtime, "A01", obj, listOf("Landroid/content/Context;", runtime, "Lcom/facebook/aura/localbrowser/LocalBrowserTask;", "Ljava/lang/String;", cont, "J"), "markRuntimeSession")
+        markP0(runtime, "A03", obj, listOf(runtime, "Ljava/lang/String;", cont), "markRuntimeLoad")
+        markP0(runtime, "A04", obj, listOf(runtime, cont, "J"), "markRuntimePrepare")
+        markP0(runtime, "A05", obj, listOf(runtime, cont, "Lkotlin/jvm/functions/Function1;"), "markRuntimeCreate")
+        markP0(connection, "A0F", obj, listOf(cont, "J"), "markConnectionPrepare")
+        markP0(connection, "A03", obj, listOf(connection, cont, "J"), "markConnectionA03")
+        mark("Lcom/facebook/aura/localbrowser/LocalBrowserEndpointFailure;",
+            "<init>", "V",
+            listOf("Ljava/lang/String;", "Z", "Ljava/lang/String;", "Ljava/lang/String;", "Ljava/util/Map;", "Ljava/util/Map;", "Ljava/util/Map;", "I", "LX/07n;"),
+            "endpointFailure",
+            "invoke-static/range {p1 .. p8}, $diag->endpointFailure(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;Ljava/util/Map;I)V")
+        mark("Lcom/facebook/aura/localbrowser/core/BrowserEngineCreateFailure;",
+            "<init>", "V", listOf("Ljava/lang/String;", "Ljava/lang/Throwable;"),
+            "createFailure",
+            "invoke-static {p1, p2}, $diag->createFailure(Ljava/lang/String;Ljava/lang/Throwable;)V")
+        mark("Lcom/facebook/aura/localbrowser/LocalBrowserEngineUnavailable;",
+            "<init>", "V",
+            listOf("Ljava/lang/String;", "Ljava/lang/String;", "Ljava/lang/Throwable;", "Ljava/util/Map;", "Ljava/util/Map;"),
+            "engineUnavailable",
+            "invoke-static/range {p1 .. p5}, $diag->engineUnavailable(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;Ljava/util/Map;Ljava/util/Map;)V")
+        mark(runtime, "A0D", "V",
+            listOf(runtime, "Ljava/lang/String;", "Ljava/lang/Throwable;"),
+            "runtimeDisabled",
+            "invoke-static {p0, p1, p2}, $diag->runtimeDisabled(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/Throwable;)V")
         println("Phone browser diag failure hooks installed.")
     }
 }
