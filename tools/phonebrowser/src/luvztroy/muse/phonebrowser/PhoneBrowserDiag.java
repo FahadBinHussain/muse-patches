@@ -1,7 +1,5 @@
 package luvztroy.muse.phonebrowser;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.util.Log;
 
@@ -16,24 +14,15 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Loud diagnostic capture for the phone-browser path (bundles
- * 1.4.10-1.4.11). Engine init is proven on device, but browser
- * tasks still register, then get lost to cloud with no visible
- * error: every failure on this path is swallowed into telemetry
- * (LocalBrowserEndpointFailure, BrowserEngineCreateFailure,
- * LocalBrowserEngineUnavailable, Runtime disable). 1.4.10 hooks
- * recorded dispatch-stage entries and copied the trail to the
- * clipboard only on failure construction; on device a lost task
- * left the clipboard empty, which proves only that no failure
- * constructor fired, not where the task stopped. 1.4.11 therefore
- * also copies the full timestamped trail to the clipboard at each
- * earlier stage: connection state change, registration build and
- * send, local-browser eligibility telemetry (result/reason map),
- * client.invoke frame arrival, dispatcher entry and endpoint
- * handler AGJ entry. The last clipboard snapshot after a lost
- * task names the furthest stage the task actually reached.
- * Trail also appends to phone-browser-diag.txt in the app
- * external files dir.
+ * Loud diagnostic capture for the phone-browser path. Every
+ * stage and failure is recorded in a bounded timestamped trail,
+ * written to logcat, and overwritten into phone-browser-diag.txt
+ * in the app external files dir (internal files dir fallback).
+ * Bundle 1.4.17 removes all clipboard writes: the inventory loop
+ * copied the trail at every stage and constantly overwrote the
+ * user's clipboard. The diag file keeps the same furthest-stage
+ * snapshot without touching the clipboard. CrashClipboard is a
+ * separate patch and still copies only on an actual crash.
  */
 public final class PhoneBrowserDiag {
     private static final String TAG = "MusePhoneBrowser";
@@ -62,9 +51,9 @@ public final class PhoneBrowserDiag {
         Log.e(TAG, "diag " + line);
     }
 
-    // Earlier-stage markers (bundle 1.4.11): each copies the full
-    // trail to the clipboard, so a lost task leaves a snapshot of
-    // the furthest stage reached instead of an empty clipboard.
+    // Earlier-stage markers: each writes the full trail to the
+    // diag file, so a lost task leaves a snapshot of the furthest
+    // stage reached. Never the clipboard (bundle 1.4.17).
 
     /** HatchNodeClient.A08 registration snapshot build/send entry. */
     public static void markRegistrationBuild(Object o) {
@@ -100,16 +89,15 @@ public final class PhoneBrowserDiag {
      * LocalBrowserTelemetry.A05 static telemetry sink. The
      * local_browser_eligibility status_check event carries the
      * exact result/reason/tasks_allowed/engine_state map computed
-     * for registration; copy it to the clipboard. Other
-     * local-browser events go to the trail only.
+     * for registration; write it to the diag file.
      */
     public static void telemetry(Object sink, Long when, String event,
             String sub, Map<?, ?> map) {
         if (event == null || !event.contains("local_browser")) {
             return;
         }
-        // 1.4.12: every local-browser telemetry event copies the
-        // trail; command_failure / engine_load maps carry the
+        // Every local-browser telemetry event writes the trail
+        // to the diag file; command_failure / engine_load maps carry the
         // exact failure the server sees.
         report("TELEMETRY " + event + "/" + sub + " " + map);
     }
@@ -135,7 +123,7 @@ public final class PhoneBrowserDiag {
     /**
      * HatchNodeClient.A0I client.invoke frame entry. Extracts only
      * command and invoke id from the params map, never the full
-     * params. Browser commands copy the trail to the clipboard;
+     * params. Browser commands write the trail to the diag file;
      * other commands are trail-only.
      */
     public static void invokeFrame(Object client, Object json) {
@@ -196,7 +184,7 @@ public final class PhoneBrowserDiag {
      * the server retries inventory until the task is lost to
      * cloud. Coroutine resume re-enters invokeSuspend/AGJ with
      * the failure in the continuation result field; read it and
-     * copy the exact stack to the clipboard.
+     * write the exact stack to the diag file.
      */
     public static void resumeCheck(String where, Object cont) {
         // 1.4.16: continuation result fields are obfuscated
@@ -581,18 +569,19 @@ public final class PhoneBrowserDiag {
             if (context == null) {
                 return;
             }
-            ClipboardManager clipboard = (ClipboardManager)
-                    context.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard != null) {
-                clipboard.setPrimaryClip(
-                        ClipData.newPlainText("Muse phone browser diag", text));
-            }
+            // Bundle 1.4.17: diag goes to file only, never the
+            // clipboard. Overwrite (bounded trail, max 200 lines)
+            // instead of appending forever.
             File dir = context.getExternalFilesDir(null);
+            if (dir == null) {
+                dir = context.getFilesDir();
+            }
             if (dir != null) {
+                String bounded = text.length() <= 262144 ? text
+                        : text.substring(text.length() - 262144);
                 FileWriter writer = new FileWriter(
-                        new File(dir, "phone-browser-diag.txt"), true);
-                writer.write(text);
-                writer.write("\n---\n");
+                        new File(dir, "phone-browser-diag.txt"), false);
+                writer.write(bounded);
                 writer.close();
             }
         } catch (Throwable t) {

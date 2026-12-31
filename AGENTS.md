@@ -209,3 +209,12 @@
   fields are obfuscated (CcJ.A03) and hold Result.Failure
   wrappers, so scan all fields and unwrap. Phone proof still
   Fahad's; do not claim fixed until a task runs on device.
+- diag clipboard spam (bundle 1.4.17): PhoneBrowserDiag copied
+  the full trail to the clipboard at every stage; once the phone
+  browser worked (1.4.16), the inventory loop overwrote the
+  user's clipboard constantly. Diag now writes only to
+  phone-browser-diag.txt (overwrite, bounded 256KB, external
+  files dir, internal fallback) plus logcat. No ClipboardManager
+  reference may return to PhoneBrowserDiag; CrashClipboard stays
+  crash-only. Minimal diff: engine/registration/policy/load
+  bypass untouched. Phone proof still Fahad's.
