@@ -52,6 +52,7 @@ public final class PhoneBrowserDesktopSettings {
     public static void init(Context context) {
         try {
             PhoneBrowserDesktopMode.setAppContext(context);
+            PhoneBrowserSession.init(context);
             if (initialised) return;
             initialised = true;
             if (context instanceof Application) {

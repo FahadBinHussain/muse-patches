@@ -65,6 +65,7 @@ grep "MusePhoneBrowser" evidence/logcat.txt || echo "NO MusePhoneBrowser log lin
 grep -q "MusePhoneBrowser.*engine init SUCCESS" evidence/logcat.txt || { echo "LOUD: phone browser engine init did not succeed in logcat"; exit 1; }
 grep -q "desktop mode settings initialised" evidence/logcat.txt || { echo "LOUD: desktop mode settings did not initialise in logcat"; exit 1; }
 grep -q "desktop mode settings row injected" evidence/logcat.txt || { echo "LOUD: desktop mode settings row not injected (settings screenshot must show the toggle row)"; exit 1; }
+grep -q "phone browser session persistence installed" evidence/logcat.txt || { echo "LOUD: session persistence not installed in logcat"; exit 1; }
 grep -q "foreground recovery installed" evidence/logcat.txt || { echo "LOUD: foreground recovery not installed in logcat"; exit 1; }
 grep -q "FOREGROUND RECOVERY" evidence/logcat.txt || { echo "LOUD: foreground recovery did not run after background/foreground cycle"; exit 1; }
 grep -iE "browser_engine|local_browser|Split loaded for built-in|engine_not_installed" evidence/logcat.txt | head -40 || echo "NO browser engine log lines"

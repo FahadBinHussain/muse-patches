@@ -12,6 +12,9 @@ fetch morphe-desktop-1.19.0-all.jar https://github.com/MorpheApp/morphe-desktop/
 fetch kotlin-compiler-2.4.21.zip https://github.com/JetBrains/kotlin/releases/download/v2.4.21/kotlin-compiler-2.4.21.zip 7cc140e76daf416a0424a5557f99afd7ca89ebd463ea1101261e3e01c33e75cd
 fetch r8-9.1.31.jar https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.1.31/r8-9.1.31.jar 3b4de3053885da105e39c15212261d22653d6d1b5eb92323dd04ae913cc8286f
 fetch android-4.1.1.4.jar https://repo.maven.apache.org/maven2/com/google/android/android/4.1.1.4/android-4.1.1.4.jar 84072541cbb711eff89f7277100ff854929a446dba7ceb1b195c340e0b4fd3cb
+# Industry-standard gate: regression guard + unit tests must pass
+# before any bundle is built. Fails loud, never skipped.
+bash tools/phonebrowser/run_tests.sh
 fetch json-20240303.jar https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar 3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed
 if [[ ! -x .tools/kotlin/kotlinc/bin/kotlinc ]]; then unzip -q .tools/kotlin-compiler-2.4.21.zip -d .tools/kotlin; fi
 RUNTIME="$PWD/.tools/morphe-desktop-1.19.0-all.jar"
@@ -47,7 +50,7 @@ jar --create --file build/autoapprove/autoapprove.jar -C build/autoapprove/class
 java -cp .tools/r8-9.1.31.jar com.android.tools.r8.D8 --release --min-api 29 --lib .tools/android-4.1.1.4.jar --lib "${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}" --output build/autoapprove/dex build/autoapprove/autoapprove.jar
 cp build/autoapprove/dex/classes.dex build/resources/muse/autoapprove.dex
 mkdir -p build/phonebrowser/classes build/phonebrowser/dex
-javac --release 11 -cp .tools/android-4.1.1.4.jar -d build/phonebrowser/classes tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserEngineInit.java tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserDiag.java tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserDesktopMode.java tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserDesktopSettings.java
+javac --release 11 -cp .tools/android-4.1.1.4.jar -d build/phonebrowser/classes tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserEngineInit.java tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserDiag.java tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserDesktopMode.java tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserDesktopSettings.java tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserSession.java tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserSessionLogic.java
 jar --create --file build/phonebrowser/phonebrowser.jar -C build/phonebrowser/classes .
 java -cp .tools/r8-9.1.31.jar com.android.tools.r8.D8 --release --min-api 29 --lib .tools/android-4.1.1.4.jar --lib "${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}" --output build/phonebrowser/dex build/phonebrowser/phonebrowser.jar
 cp build/phonebrowser/dex/classes.dex build/resources/muse/phonebrowser.dex
@@ -56,15 +59,15 @@ cat > build/MANIFEST.MF <<'EOF'
 Manifest-Version: 1.0
 Name: luvztroy patches
 Description: Clone, MC Debug, top-left menu long-press, Mobile Config JSON import/export, local trust, crash log clipboard, auto-accept approvals and phone browser engine and desktop mode toggle
-Version: 1.4.21
+Version: 1.4.22
 Patcher-Version: 2.0.0
 Author: luvztroy custom patches
 License: GPL-3.0-only
 
 EOF
-jar --create --file build/libs/muse-patches-1.4.21.mpp --manifest build/MANIFEST.MF -C build/classes . -C build/resources . -C . LICENSE -C . NOTICE
+jar --create --file build/libs/muse-patches-1.4.22.mpp --manifest build/MANIFEST.MF -C build/classes . -C build/resources . -C . LICENSE -C . NOTICE
 jar --create --file build/patch-classes.jar -C build/classes .
 java -cp .tools/r8-9.1.31.jar com.android.tools.r8.D8 --release --min-api 26 --lib .tools/android-4.1.1.4.jar --lib "${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}" --classpath "$RUNTIME" --output build/dex build/patch-classes.jar
-jar --update --file build/libs/muse-patches-1.4.21.mpp -C build/dex classes.dex
-java -jar "$RUNTIME" list-patches --patches build/libs/muse-patches-1.4.21.mpp -p -v
-sha256sum build/libs/muse-patches-1.4.21.mpp
+jar --update --file build/libs/muse-patches-1.4.22.mpp -C build/dex classes.dex
+java -jar "$RUNTIME" list-patches --patches build/libs/muse-patches-1.4.22.mpp -p -v
+sha256sum build/libs/muse-patches-1.4.22.mpp

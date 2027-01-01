@@ -151,6 +151,7 @@ public final class PhoneBrowserDesktopMode {
             }
             boolean desktop = userDesktopEnabled(webView.getContext());
             applyMode(webView, state, desktop, "create/user-pref");
+            PhoneBrowserSession.onCreate(webView);
             installButton(webView, state);
         } catch (Throwable t) {
             Log.e(TAG, "desktop mode create FAILED", t);
@@ -297,6 +298,16 @@ public final class PhoneBrowserDesktopMode {
         }
     }
 
+    /**
+     * Page-finished client hook (bundle 1.4.22): session
+     * persistence only (cookie flush + settle wait). Always
+     * returns false so stock onPageFinished proceeds unchanged.
+     */
+    public static boolean onPageFinished(WebView webView, String url) {
+        PhoneBrowserSession.onPageFinished(webView, url);
+        return false;
+    }
+
     private static String requestUrl(Object request) throws Exception {
         Object uri = request.getClass().getMethod("getUrl")
                 .invoke(request);
@@ -370,6 +381,7 @@ public final class PhoneBrowserDesktopMode {
 
     private static void syncButton(final WebView webView,
                                    final State state) {
+        PhoneBrowserSession.onVisibilityTick(webView);
         boolean shown = webView.isShown()
                 && webView.getWindowVisibility() == View.VISIBLE;
         Activity activity = activityOf(webView.getContext());

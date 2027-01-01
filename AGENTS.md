@@ -293,3 +293,23 @@
   relaunch cycle and greps the line. Phone proof still Fahad's:
   leave app, return, browser task without swipe-reopen.
   Regression guard: tools/phonebrowser/regression_check.py.
+- session persistence (bundle 1.4.22): dex-verified stock state
+  first, patch only actual gaps. LX/6Xb.A00 creates the WebView
+  with JavaScript/DOM storage off (v7=0) and third-party cookies
+  on (v6=1); LX/4NM.<init> enables JS + DOM storage (const 1),
+  LocalBrowserTarget.A0R re-enables for the active target. Real
+  gaps were elsewhere: no CookieManager.flush() on the
+  local-browser path (session lost on process death), no page
+  settle handling, no visibility guard while shown. Fix in
+  PhoneBrowserSession: accept-cookie + third-party reaffirm and
+  JS/DOM verify-repair at creation, flush + 12s settle log on
+  LX/4Yq.onPageFinished (helper returns false, stock proceeds),
+  visibility restore on the existing 1s watcher tick. Ordinary
+  browser behaviour only: no UA spoofing, no automation-signal
+  hiding, no synthesized click; site checks are solved by the
+  user manually. Tests gate every build (standing rule):
+  tools/phonebrowser/run_tests.sh = regression_check.py (old
+  fixes intact + no-evasion guard) + PhoneBrowserSessionLogic
+  unit tests, wired into build.sh before bundling. Phone proof
+  still Fahad's: login/session survives swipe-reopen, settled
+  log in diag after a page load.

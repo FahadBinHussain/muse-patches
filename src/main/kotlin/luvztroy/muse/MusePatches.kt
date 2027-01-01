@@ -1349,6 +1349,16 @@ val musePhoneBrowserDesktop = bytecodePatch(
             "onPageStarted",
             "Landroid/webkit/WebView;Ljava/lang/String;",
             "Z", "return-void")
+        // Bundle 1.4.22: ordinary session persistence on page
+        // finish (cookie flush + settle wait, PhoneBrowserSession).
+        // Helper always returns false, stock handling proceeds.
+        // No user-agent change, no automation-signal hiding, no
+        // synthesized click anywhere in this path.
+        clientHook(
+            "onPageFinished(Landroid/webkit/WebView;Ljava/lang/String;)V",
+            "onPageFinished",
+            "Landroid/webkit/WebView;Ljava/lang/String;",
+            "Z", "return-void")
         val onCreate = ApplicationOnCreateFingerprint.matchSingle()
         val appTarget = method(onCreate.originalClassDef.type, onCreate.originalMethod.id())
         val appThis = appTarget.implementation!!.registerCount - 1
