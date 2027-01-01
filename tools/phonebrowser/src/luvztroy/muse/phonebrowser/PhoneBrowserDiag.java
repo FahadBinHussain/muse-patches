@@ -1,7 +1,15 @@
 package luvztroy.muse.phonebrowser;
 
+import android.app.Activity;
+import android.app.Application;
 import android.content.Context;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
+
+import java.lang.ref.WeakReference;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -28,6 +36,11 @@ public final class PhoneBrowserDiag {
     private static final String TAG = "MusePhoneBrowser";
     private static final ArrayDeque<String> TRAIL = new ArrayDeque<>();
     private static Context appContext;
+    private static WeakReference<Object> nodeClientRef;
+    private static WeakReference<Object> runtimeRef;
+    private static boolean recoveryInstalled;
+    private static int startedActivities;
+    private static boolean wasBackgrounded;
 
     private PhoneBrowserDiag() {
     }
@@ -39,6 +52,147 @@ public final class PhoneBrowserDiag {
         } catch (Throwable ignored) {
         }
         record("diag attached");
+        installForegroundRecovery();
+    }
+
+    /**
+     * Bundle 1.4.21: leaving the app makes the phone browser
+     * unavailable and returning does not restore it; only a
+     * recents swipe + reopen (fresh process) does. Dex-verified
+     * gaps that together explain it (21.0.0.28.138): the
+     * foreground re-snapshot collector (LX/7Q3) only re-registers
+     * when the permission set changed (LX/6Ny.A02), never on
+     * foreground alone; HatchNodeClient.A08 skips re-sending an
+     * unchanged snapshot (cache field A0a, pair of connection
+     * generation + params); LocalBrowserRuntime eligibility
+     * reads a withdrawn AtomicBoolean (A0G, A0K returns
+     * "withdrawn") that only engine prepare clears; and the
+     * gateway foreground service (LX/6fe.A02 start) has no
+     * foreground-return restart trigger. A fresh process resets
+     * all four, which is exactly the swipe-reopen workaround.
+     * On return from background, redo what a fresh process does:
+     * clear withdrawn (unless runtime disabled A0W), clear the
+     * snapshot cache, re-snapshot via NodeClient.A0W, and ensure
+     * the foreground service is started. Every step is recorded
+     * loudly; a missing captured instance is named, never
+     * silently skipped. Instances are captured from the existing
+     * diag hooks (registration build p0 = NodeClient, reregister
+     * p0 = Runtime), so no new stock hook is added.
+     */
+    private static void installForegroundRecovery() {
+        try {
+            if (recoveryInstalled || appContext == null) {
+                return;
+            }
+            Context app = appContext.getApplicationContext();
+            if (!(app instanceof Application)) {
+                app = appContext;
+            }
+            if (!(app instanceof Application)) {
+                record("foreground recovery NOT installed: "
+                        + "no Application context");
+                return;
+            }
+            recoveryInstalled = true;
+            ((Application) app).registerActivityLifecycleCallbacks(
+                    new Application.ActivityLifecycleCallbacks() {
+                        @Override public void onActivityCreated(
+                                Activity a, Bundle b) { }
+                        @Override public void onActivityStarted(
+                                Activity a) {
+                            startedActivities++;
+                            if (wasBackgrounded) {
+                                wasBackgrounded = false;
+                                record("foreground return detected; "
+                                        + "scheduling browser recovery");
+                                new Handler(Looper.getMainLooper())
+                                        .postDelayed(new Runnable() {
+                                            @Override public void run() {
+                                                foregroundRecovery();
+                                            }
+                                        }, 1500);
+                            }
+                        }
+                        @Override public void onActivityResumed(
+                                Activity a) { }
+                        @Override public void onActivityPaused(
+                                Activity a) { }
+                        @Override public void onActivityStopped(
+                                Activity a) {
+                            startedActivities--;
+                            if (startedActivities <= 0) {
+                                startedActivities = 0;
+                                wasBackgrounded = true;
+                                record("app backgrounded");
+                            }
+                        }
+                        @Override public void onActivitySaveInstanceState(
+                                Activity a, Bundle b) { }
+                        @Override public void onActivityDestroyed(
+                                Activity a) { }
+                    });
+            record("foreground recovery installed");
+            Log.i(TAG, "foreground recovery installed");
+        } catch (Throwable t) {
+            record("foreground recovery install FAILED: " + t);
+        }
+    }
+
+    private static void foregroundRecovery() {
+        StringBuilder out = new StringBuilder("FOREGROUND RECOVERY");
+        try {
+            Object runtime = runtimeRef == null ? null
+                    : runtimeRef.get();
+            if (runtime == null) {
+                out.append(" runtime=not-captured");
+            } else {
+                Object disabled = getField(runtime, "A0W");
+                Object withdrawn = getField(runtime, "A0G");
+                out.append(" runtimeDisabled=").append(disabled);
+                if (withdrawn instanceof AtomicBoolean) {
+                    boolean was = ((AtomicBoolean) withdrawn).get();
+                    out.append(" withdrawnWas=").append(was);
+                    if (!Boolean.TRUE.equals(disabled) && was) {
+                        ((AtomicBoolean) withdrawn).set(false);
+                        out.append(" withdrawnCleared=true");
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            out.append(" runtimeStepFailed=").append(t);
+        }
+        try {
+            Object client = nodeClientRef == null ? null
+                    : nodeClientRef.get();
+            if (client == null) {
+                out.append(" nodeClient=not-captured");
+            } else {
+                java.lang.reflect.Field cache =
+                        client.getClass().getDeclaredField("A0a");
+                cache.setAccessible(true);
+                out.append(" snapshotCacheWas=")
+                        .append(cache.get(client) != null);
+                cache.set(client, null);
+                client.getClass().getDeclaredMethod("A0W")
+                        .invoke(client);
+                out.append(" reSnapshotRequested=true");
+            }
+        } catch (Throwable t) {
+            out.append(" nodeClientStepFailed=").append(t);
+        }
+        try {
+            Class<?> fgs = Class.forName("X.6fe");
+            Object started = fgs.getDeclaredMethod("A02",
+                    Context.class, Integer.class, String.class,
+                    boolean.class, boolean.class).invoke(null,
+                    appContext, null, "foreground_recovery",
+                    true, true);
+            out.append(" foregroundServiceStart=").append(started);
+        } catch (Throwable t) {
+            out.append(" foregroundServiceStepFailed=").append(t);
+        }
+        report(out.toString());
+        Log.i(TAG, out.toString());
     }
 
     public static synchronized void record(String stage) {
@@ -57,6 +211,7 @@ public final class PhoneBrowserDiag {
 
     /** HatchNodeClient.A08 registration snapshot build/send entry. */
     public static void markRegistrationBuild(Object o) {
+        nodeClientRef = new WeakReference<>(o);
         report("REGISTRATION build entry (NodeClient A08)");
     }
 
@@ -72,6 +227,7 @@ public final class PhoneBrowserDiag {
 
     /** LocalBrowserRuntime.A08 reregister request entry. */
     public static void markReregister(Object o) {
+        runtimeRef = new WeakReference<>(o);
         report("REREGISTER requested (Runtime A08)");
     }
 
@@ -313,7 +469,10 @@ public final class PhoneBrowserDiag {
     public static void markEndpointA0F(Object o) { record("endpoint A0F stale-check"); }
     public static void markRuntimeSession(Object o) { report("runtime A01 session create"); }
     public static void markRuntimeLoad(Object o) { record("runtime A03 engine load"); }
-    public static void markRuntimePrepare(Object o) { record("runtime A04 engine prepare"); }
+    public static void markRuntimePrepare(Object o) {
+        runtimeRef = new WeakReference<>(o);
+        record("runtime A04 engine prepare");
+    }
     public static void markRuntimeCreate(Object o) { report("runtime A05 engine create"); }
     public static void markConnectionPrepare(Object o) { report("connection A0F prepare"); }
     public static void markConnectionA03(Object o) { report("connection A03"); }

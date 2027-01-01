@@ -274,3 +274,22 @@
   container swallows touches during agent control, so the button
   cannot live inside it); click flips the user toggle and reloads.
   Engine load/diag untouched. Phone proof still Fahad's.
+- foreground recovery (bundle 1.4.21): leaving the app made the
+  phone browser unavailable, returning did not restore it, only
+  recents swipe + reopen (fresh process) did. Dex-verified gaps:
+  the foreground re-snapshot collector (LX/7Q3) re-registers only
+  when the permission set changed (LX/6Ny.A02), never on
+  foreground alone; HatchNodeClient.A08 skips an unchanged
+  snapshot (cache A0a = generation+params pair); runtime
+  eligibility reads withdrawn AtomicBoolean A0G (A0K returns
+  "withdrawn"), cleared only by engine prepare; gateway FGS
+  start (LX/6fe.A02) has no foreground-return trigger. Fix in
+  PhoneBrowserDiag: activity lifecycle callbacks detect
+  background->foreground, then clear withdrawn (unless runtime
+  disabled A0W), clear snapshot cache, NodeClient.A0W
+  re-snapshot, ensure FGS started; instances captured from
+  existing diag hooks, every step in diag file/logcat
+  (FOREGROUND RECOVERY line). Emulator test does a HOME +
+  relaunch cycle and greps the line. Phone proof still Fahad's:
+  leave app, return, browser task without swipe-reopen.
+  Regression guard: tools/phonebrowser/regression_check.py.
