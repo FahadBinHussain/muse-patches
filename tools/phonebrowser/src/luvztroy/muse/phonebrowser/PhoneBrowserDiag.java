@@ -79,6 +79,20 @@ public final class PhoneBrowserDiag {
      * diag hooks (registration build p0 = NodeClient, reregister
      * p0 = Runtime), so no new stock hook is added.
      */
+    /** Called from AuraApplication.onCreate (this = Application);
+     *  attachBaseContext context is not an Application, proven by
+     *  emulator logcat 1.4.21 first run. */
+    public static void installForegroundRecovery(Context context) {
+        try {
+            if (context != null) {
+                appContext = context.getApplicationContext() != null
+                        ? context.getApplicationContext() : context;
+            }
+        } catch (Throwable ignored) {
+        }
+        installForegroundRecovery();
+    }
+
     private static void installForegroundRecovery() {
         try {
             if (recoveryInstalled || appContext == null) {

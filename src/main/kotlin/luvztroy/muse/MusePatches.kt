@@ -938,6 +938,22 @@ val musePhoneBrowser = bytecodePatch(
                     Opcode.INVOKE_STATIC_RANGE, thisRegister, 1, installRef))
             println("Phone browser engine init installed in AuraApplication.onCreate.")
         }
+        // Bundle 1.4.21: foreground recovery needs the Application
+        // itself for activity lifecycle callbacks; the
+        // attachBaseContext context is not an Application
+        // (emulator logcat proved it), so install from onCreate.
+        val recoveryOnCreate = ApplicationOnCreateFingerprint.matchSingle()
+        val recoveryTarget = method(recoveryOnCreate.originalClassDef.type,
+            recoveryOnCreate.originalMethod.id())
+        val recoveryThis = recoveryTarget.implementation!!.registerCount - 1
+        val recoveryRef = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
+            "Lluvztroy/muse/phonebrowser/PhoneBrowserDiag;",
+            "installForegroundRecovery",
+            listOf("Landroid/content/Context;"), "V")
+        recoveryTarget.implementation!!.addInstruction(0,
+            com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
+                Opcode.INVOKE_STATIC_RANGE, recoveryThis, 1, recoveryRef))
+        println("Phone browser foreground recovery installed in AuraApplication.onCreate.")
         // Bundle 1.4.10: engine init proven on device, tasks still
         // register then get lost to cloud. Every failure on the
         // dispatch path is swallowed into telemetry, so capture it
