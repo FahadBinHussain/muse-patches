@@ -1194,6 +1194,77 @@ val musePhoneBrowser = bytecodePatch(
     }
 }
 
+// Phone browser desktop mode (bundle 1.4.18, 21.0.0.28.138 only):
+// stock LX/6Xb.A00 creates every LocalBrowserWebView and rewrites the
+// default WebView UA to a frozen mobile Chrome UA ("(Linux; Android
+// 10; K)", "Mobile" token kept, client-hints MOBILE=true), so sites
+// that block mobile browsers (Messenger web) refuse the phone
+// browser. The automation viewport is also phone-sized: LX/2lW
+// <init>(densityDpi) computes 384x832 CSS px at density/160 scale.
+// This patch is a separate selectable option on top of the phone
+// browser engine patch; it touches neither engine load (1.4.16 null
+// return) nor diag (1.4.17 file-only), so both fixes stay intact.
+// Hook 1: before the single return-object in LX/6Xb.A00, run
+// PhoneBrowserDesktopMode.apply(webView) (desktop UA string +
+// client-hints metadata). Hook 2: LX/2lW constants 384.0/832.0 ->
+// 1280.0/800.0 so desktop layouts fit the automation viewport;
+// rendering/coordinate mapping derive from the same LX/2lW object,
+// so they stay consistent.
+val musePhoneBrowserDesktop = bytecodePatch(
+    name = "Phone browser desktop mode",
+    description = "Present a desktop browser (desktop user agent and 1280x800 viewport) in the phone browser, so sites that block mobile browsers work.",
+    default = true
+) {
+    compatibleWith(phoneBrowserCompatibility)
+    dependsOn(musePhoneBrowser)
+    extendWith("muse/phonebrowser.dex")
+    execute {
+        requirePhoneBrowserInput(packageMetadata)
+        val create = method("LX/6Xb;",
+            "A00(Landroid/content/Context;Ljava/lang/String;Ljava/util/Map;Lkotlin/jvm/functions/Function0;)Lcom/facebook/aura/localbrowser/LocalBrowserWebView;")
+        val createImpl = create.implementation!!
+        val returns = createImpl.instructions.indices.filter {
+            createImpl.instructions[it].opcode == Opcode.RETURN_OBJECT
+        }
+        if (returns.size != 1) throw PatchException(
+            "Expected exactly one return-object in LX/6Xb.A00, got ${returns.size}")
+        val returnIndex = returns.single()
+        val webViewRegister = (createImpl.instructions[returnIndex] as
+            com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction).registerA
+        val applyRef = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
+            "Lluvztroy/muse/phonebrowser/PhoneBrowserDesktopMode;", "apply",
+            listOf("Landroid/webkit/WebView;"), "V")
+        createImpl.addInstruction(returnIndex,
+            com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
+                Opcode.INVOKE_STATIC_RANGE, webViewRegister, 1, applyRef))
+        println("Phone browser desktop mode hook installed in LX/6Xb.A00 (register v$webViewRegister).")
+        val viewport = method("LX/2lW;", "<init>(I)V")
+        val viewportImpl = viewport.implementation!!
+        val wideConstants = viewportImpl.instructions.indices.filter {
+            viewportImpl.instructions[it].opcode == Opcode.CONST_WIDE_HIGH16
+        }
+        if (wideConstants.size != 3) throw PatchException(
+            "Expected 3 const-wide/high16 in LX/2lW.<init>, got ${wideConstants.size}")
+        val expected = listOf(160.0, 384.0, 832.0)
+        val replacement = listOf(160.0, 1280.0, 800.0)
+        for ((slot, index) in wideConstants.withIndex()) {
+            val insn = viewportImpl.instructions[index] as
+                com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction21lh
+            if (insn.wideLiteral != java.lang.Double.doubleToRawLongBits(expected[slot])) {
+                throw PatchException(
+                    "LX/2lW viewport constant $slot changed: ${insn.wideLiteral}")
+            }
+            if (slot > 0) {
+                viewportImpl.replaceInstruction(index,
+                    com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21lh(
+                        Opcode.CONST_WIDE_HIGH16, insn.registerA,
+                        java.lang.Double.doubleToRawLongBits(replacement[slot])))
+            }
+        }
+        println("Phone browser desktop viewport set to 1280x800 CSS px (LX/2lW).")
+    }
+}
+
 private fun buildMuseLocalTrust() = bytecodePatch(
     name = "Local trust",
     description = "Relax local caller checks. Reduces caller protection.",

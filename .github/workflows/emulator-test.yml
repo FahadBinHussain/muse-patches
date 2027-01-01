@@ -43,6 +43,7 @@ jobs:
             -e "Auto-accept connection approvals" \
             -e "Copy crash log" \
             -e "Phone browser engine" \
+            -e "Phone browser desktop mode" \
             evidence/muse-21.0.0.28.138.apk 2>&1 | tee evidence/patch.log
           ls -la evidence/
           python3 - <<'PYEOF'

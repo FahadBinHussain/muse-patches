@@ -218,3 +218,19 @@
   reference may return to PhoneBrowserDiag; CrashClipboard stays
   crash-only. Minimal diff: engine/registration/policy/load
   bypass untouched. Phone proof still Fahad's.
+- desktop mode (bundle 1.4.18): stock LX/6Xb.A00 creates every
+  LocalBrowserWebView and rewrites the UA to a frozen mobile Chrome
+  UA ("(Linux; Android 10; K)", Mobile token kept, client-hints
+  MOBILE=true); LX/2lW <init>(densityDpi) fixes the automation
+  viewport at 384x832 CSS px. The separate "Phone browser desktop
+  mode" patch (depends on the engine patch, engine load/diag
+  untouched) hooks the single return-object in LX/6Xb.A00 with
+  PhoneBrowserDesktopMode.apply (Windows desktop UA, Mobile token
+  removed, metadata MOBILE=false/PLATFORM=Windows via the same
+  LX/6Xi boundary reflection stock uses) and rewrites the LX/2lW
+  constants 384.0/832.0 -> 1280.0/800.0 (const-wide/high16,
+  BuilderInstruction21lh wide literal). Rendering/coordinate mapping
+  derive from the same LX/2lW object. Phone proof still Fahad's:
+  Messenger web in a real task is the acceptance test, emulator
+  screenshots only prove the patched app launches with the hook in
+  the dex.
