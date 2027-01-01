@@ -34,7 +34,7 @@ checks = [
     ("1.4.21 foreground recovery",
      "foregroundRecovery" in diag and "FOREGROUND RECOVERY" in diag),
     ("1.4.22 session cookie flush on page finish",
-     "onPageFinished" in patches and "flush()" in session
+     "onPageFinished" in patches and "flushCookies" in session
      and "setAcceptThirdPartyCookies" in session),
     ("1.4.22 session settle wait",
      "SETTLE_MS" in logic and "page settled" in session),

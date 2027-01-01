@@ -48,7 +48,7 @@ public final class PhoneBrowserSession {
         try {
             CookieManager cookies = CookieManager.getInstance();
             cookies.setAcceptCookie(true);
-            cookies.flush();
+            flushCookies(cookies);
             Log.i(TAG, "phone browser session persistence installed"
                     + " acceptCookie=" + cookies.acceptCookie());
             PhoneBrowserDiag.record(
@@ -65,7 +65,7 @@ public final class PhoneBrowserSession {
         try {
             CookieManager cookies = CookieManager.getInstance();
             cookies.setAcceptCookie(true);
-            cookies.setAcceptThirdPartyCookies(webView, true);
+            acceptThirdPartyCookies(cookies, webView);
             WebSettings settings = webView.getSettings();
             boolean js = settings.getJavaScriptEnabled();
             boolean dom = settings.getDomStorageEnabled();
@@ -81,7 +81,7 @@ public final class PhoneBrowserSession {
                 Log.e(TAG, "phone browser session repaired"
                         + " domStorageEnabled false->true");
             }
-            cookies.flush();
+            flushCookies(cookies);
             Log.i(TAG, "phone browser session create"
                     + " javaScript=" + settings.getJavaScriptEnabled()
                     + " domStorage=" + settings.getDomStorageEnabled()
@@ -106,7 +106,7 @@ public final class PhoneBrowserSession {
             if (!PhoneBrowserSessionLogic.shouldFlushCookies(url)) {
                 return;
             }
-            CookieManager.getInstance().flush();
+            flushCookies(CookieManager.getInstance());
             final long startedMs = System.currentTimeMillis();
             Log.i(TAG, "phone browser session page finished,"
                     + " cookies flushed, settle wait "
@@ -120,7 +120,7 @@ public final class PhoneBrowserSession {
                     String current = webView.getUrl();
                     if (PhoneBrowserSessionLogic.isSettled(
                             url, current, elapsed)) {
-                        CookieManager.getInstance().flush();
+                        flushCookies(CookieManager.getInstance());
                         Log.i(TAG, "phone browser session page settled"
                                 + " elapsedMs=" + elapsed
                                 + " cookies flushed url=" + url);
@@ -158,6 +158,33 @@ public final class PhoneBrowserSession {
             }
         } catch (Throwable t) {
             Log.e(TAG, "phone browser session visibility FAILED", t);
+        }
+    }
+
+    // CookieManager.flush() and setAcceptThirdPartyCookies() are
+    // API 21; the compile stub jar is older, so call them by
+    // reflection and log loudly if the runtime lacks them.
+    private static void flushCookies(CookieManager cookies) {
+        try {
+            cookies.getClass().getMethod("flush").invoke(cookies);
+        } catch (Throwable t) {
+            Log.e(TAG, "phone browser session cookie flush FAILED", t);
+            PhoneBrowserDiag.record(
+                    "phone browser session cookie flush FAILED " + t);
+        }
+    }
+
+    private static void acceptThirdPartyCookies(CookieManager cookies,
+                                                WebView webView) {
+        try {
+            cookies.getClass().getMethod("setAcceptThirdPartyCookies",
+                    WebView.class, boolean.class)
+                    .invoke(cookies, webView, Boolean.TRUE);
+        } catch (Throwable t) {
+            Log.e(TAG, "phone browser session third-party cookies"
+                    + " FAILED", t);
+            PhoneBrowserDiag.record("phone browser session"
+                    + " third-party cookies FAILED " + t);
         }
     }
 }
