@@ -1,5 +1,5 @@
 {
-  "version": "1.4.17",
+  "version": "1.4.18",
   "patches": [
     {
       "name": "Auto-accept connection approvals",
@@ -651,6 +651,38 @@
                 "ARMEABI_V7A": 1062501698,
                 "X86_64": 1062501698,
                 "X86": 1062501698
+              },
+              "isExperimental": false,
+              "minSdk": 29,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Phone browser desktop mode",
+      "description": "Present a desktop browser (desktop user agent and 1280x800 viewport) in the phone browser, so sites that block mobile browsers work.",
+      "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.facebook.aura",
+          "name": "Muse",
+          "description": null,
+          "apkFileType": "APK_REQUIRED",
+          "appIconColor": null,
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "21.0.0.28.138",
+              "versionCodes": {
+                "ARM64_V8A": 1062601821,
+                "ARMEABI_V7A": 1062601821,
+                "X86_64": 1062601821,
+                "X86": 1062601821
               },
               "isExperimental": false,
               "minSdk": 29,
