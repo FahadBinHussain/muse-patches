@@ -255,3 +255,22 @@
   off. Engine load/diag untouched (1.4.16/1.4.17 intact). Phone
   proof still Fahad's: Messenger on, general site off, settings
   toggle flip, each from the next navigation.
+- desktop toggle phone failure (bundle 1.4.20): 1.4.19 on device
+  failed all three checks: messenger.com mobile landing, marker
+  muse-desktop-mode.invalid DNS error (not intercepted), repeat
+  same. Root cause dex-verified: agent navigation is CDP
+  Page.navigate from the Rust engine (Page.navigate strings in
+  libhatch_browser_core_uniffi.so); LocalBrowserTarget.A0a is
+  navigateFromUser only (LX/4fJ string table), so the marker hook
+  there never fires for agent tasks. Fix: intercept the marker on
+  the WebViewClient LX/4Yq (shouldInterceptRequest pre-network,
+  shouldOverrideUrlLoading, onPageStarted for CDP), reapply the
+  effective mode before main-frame navigations, and rewrite the
+  viewport meta to width=1280 via a document-start script
+  (LX/6Xm.A00 boundary, removed on toggle off) because a desktop
+  UA at phone CSS width still gets Messenger's mobile landing.
+  Edge-like floating "Desktop: ON/OFF" button on the activity
+  decor view while the browser WebView is shown (the viewport
+  container swallows touches during agent control, so the button
+  cannot live inside it); click flips the user toggle and reloads.
+  Engine load/diag untouched. Phone proof still Fahad's.

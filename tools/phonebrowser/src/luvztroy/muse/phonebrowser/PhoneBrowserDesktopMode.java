@@ -4,8 +4,18 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.util.Log;
+import android.app.Activity;
+import android.graphics.Color;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.Button;
+import android.widget.FrameLayout;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -13,7 +23,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Collections;
 import java.util.WeakHashMap;
+import java.io.ByteArrayInputStream;
 
 /**
  * Desktop mode toggle for the phone (local) browser, bundle 1.4.19.
@@ -69,6 +81,9 @@ public final class PhoneBrowserDesktopMode {
         Map<String, Object> mobileMetadata;
         Boolean override; // agent per-target override, null = follow user
         Boolean applied;  // last mode actually applied to this WebView
+        Object viewportScript; // document-start script handler
+        Button button;    // Edge-like floating desktop toggle
+        boolean buttonWatching;
     }
 
     private static final Map<WebView, State> STATES =
@@ -136,6 +151,7 @@ public final class PhoneBrowserDesktopMode {
             }
             boolean desktop = userDesktopEnabled(webView.getContext());
             applyMode(webView, state, desktop, "create/user-pref");
+            installButton(webView, state);
         } catch (Throwable t) {
             Log.e(TAG, "desktop mode create FAILED", t);
             PhoneBrowserDiag.record("desktop mode create FAILED " + t);
@@ -212,6 +228,253 @@ public final class PhoneBrowserDesktopMode {
                 "desktop mode agent override=" + state.override);
         String next = uri.getQueryParameter("next");
         return next == null || next.isEmpty() ? "about:blank" : next;
+    }
+
+
+    /**
+     * WebViewClient hooks (bundle 1.4.20). Root cause of the 1.4.19
+     * phone failure: agent navigation is CDP Page.navigate from the
+     * Rust engine, which never calls LocalBrowserTarget.A0a
+     * (navigateFromUser, user-typed URLs only), so the marker was
+     * loaded for real and DNS-failed. These hooks sit on the
+     * WebViewClient (LX/4Yq) every navigation passes through:
+     * shouldInterceptRequest (pre-network, main frame),
+     * shouldOverrideUrlLoading (link/JS), onPageStarted (CDP).
+     */
+    public static WebResourceResponse onIntercept(WebView webView,
+                                                  Object request) {
+        try {
+            String url = requestUrl(request);
+            if (url == null || !isMainFrame(request)) return null;
+            State state = stateFor(webView);
+            String next = consumeMarker(state, url);
+            if (next == null) {
+                ensureMode(webView, state);
+                return null;
+            }
+            applyEffective(webView, state, "agent-marker-intercept");
+            loadNext(webView, next);
+            return new WebResourceResponse("text/html", "UTF-8",
+                    new ByteArrayInputStream(new byte[0]));
+        } catch (Throwable t) {
+            Log.e(TAG, "desktop mode intercept FAILED", t);
+            return null;
+        }
+    }
+
+    public static boolean onOverride(WebView webView, Object request) {
+        try {
+            String url = requestUrl(request);
+            if (url == null) return false;
+            State state = stateFor(webView);
+            String next = consumeMarker(state, url);
+            if (next == null) return false;
+            applyEffective(webView, state, "agent-marker-override");
+            loadNext(webView, next);
+            return true;
+        } catch (Throwable t) {
+            Log.e(TAG, "desktop mode override FAILED", t);
+            return false;
+        }
+    }
+
+    public static boolean onPageStarted(WebView webView, String url) {
+        try {
+            if (url == null) return false;
+            State state = stateFor(webView);
+            String next = consumeMarker(state, url);
+            if (next == null) {
+                ensureMode(webView, state);
+                return false;
+            }
+            webView.stopLoading();
+            applyEffective(webView, state, "agent-marker-page-started");
+            loadNext(webView, next);
+            return true;
+        } catch (Throwable t) {
+            Log.e(TAG, "desktop mode page-started FAILED", t);
+            return false;
+        }
+    }
+
+    private static String requestUrl(Object request) throws Exception {
+        Object uri = request.getClass().getMethod("getUrl")
+                .invoke(request);
+        return uri == null ? null : uri.toString();
+    }
+
+    private static boolean isMainFrame(Object request) {
+        try {
+            Object v = request.getClass().getMethod("isForMainFrame")
+                    .invoke(request);
+            return Boolean.TRUE.equals(v);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static void loadNext(final WebView webView,
+                                 final String next) {
+        webView.post(new Runnable() {
+            @Override public void run() {
+                Log.e(TAG, "desktop mode marker -> load " + next);
+                PhoneBrowserDiag.record("desktop mode marker load");
+                webView.loadUrl(next.startsWith("http")
+                        || next.startsWith("about:")
+                        ? next : "https://" + next);
+            }
+        });
+    }
+
+    private static void ensureMode(WebView webView, State state) {
+        boolean desktop = state.override != null
+                ? state.override.booleanValue()
+                : userDesktopEnabled(webView.getContext());
+        if (state.applied == null
+                || state.applied.booleanValue() != desktop) {
+            applyMode(webView, state, desktop, "ensure-before-nav");
+        }
+    }
+
+    private static void applyEffective(WebView webView, State state,
+                                       String reason) {
+        boolean desktop = state.override != null
+                ? state.override.booleanValue()
+                : userDesktopEnabled(webView.getContext());
+        applyMode(webView, state, desktop, reason);
+    }
+
+    /**
+     * Edge-like floating button in the browser UI: attached to the
+     * activity decor view while the browser WebView is shown, so it
+     * stays tappable even when the viewport container swallows
+     * touches during agent control. Click flips the user toggle,
+     * reapplies, and reloads the current page.
+     */
+    private static void installButton(final WebView webView,
+                                      final State state) {
+        if (state.buttonWatching) return;
+        state.buttonWatching = true;
+        final Handler handler = new Handler(Looper.getMainLooper());
+        handler.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    syncButton(webView, state);
+                } catch (Throwable t) {
+                    Log.e(TAG, "desktop mode button FAILED", t);
+                }
+                handler.postDelayed(this, 1000);
+            }
+        });
+    }
+
+    private static void syncButton(final WebView webView,
+                                   final State state) {
+        boolean shown = webView.isShown()
+                && webView.getWindowVisibility() == View.VISIBLE;
+        Activity activity = activityOf(webView.getContext());
+        if (!shown || activity == null) {
+            if (state.button != null) {
+                state.button.setVisibility(View.GONE);
+            }
+            return;
+        }
+        if (state.button == null) {
+            Button button = new Button(activity);
+            button.setTextSize(12);
+            button.setTextColor(Color.WHITE);
+            button.setBackgroundColor(Color.argb(220, 30, 30, 30));
+            button.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    boolean now = !userDesktopEnabled(
+                            webView.getContext());
+                    setUserDesktopEnabled(webView.getContext(), now);
+                    state.override = null;
+                    applyMode(webView, state, now, "browser-button");
+                    Log.e(TAG, "desktop mode button toggle=" + now
+                            + " reload " + webView.getUrl());
+                    webView.reload();
+                }
+            });
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.gravity = Gravity.BOTTOM | Gravity.END;
+            int margin = (int) (16 * activity.getResources()
+                    .getDisplayMetrics().density);
+            lp.setMargins(margin, margin, margin, margin * 4);
+            ViewGroup decor = (ViewGroup) activity.getWindow()
+                    .getDecorView();
+            decor.addView(button, lp);
+            state.button = button;
+            Log.e(TAG, "desktop mode browser button installed");
+            PhoneBrowserDiag.record("desktop mode browser button");
+        }
+        boolean desktop = state.override != null
+                ? state.override.booleanValue()
+                : userDesktopEnabled(webView.getContext());
+        state.button.setText(desktop ? "Desktop: ON" : "Desktop: OFF");
+        state.button.setVisibility(View.VISIBLE);
+        state.button.bringToFront();
+    }
+
+    private static Activity activityOf(Context context) {
+        Context ctx = context;
+        while (ctx instanceof android.content.ContextWrapper) {
+            if (ctx instanceof Activity) return (Activity) ctx;
+            ctx = ((android.content.ContextWrapper) ctx)
+                    .getBaseContext();
+        }
+        return ctx instanceof Activity ? (Activity) ctx : null;
+    }
+
+    /**
+     * Desktop layout width: Messenger serves a mobile landing at
+     * phone CSS width even with a desktop UA (viewport meta
+     * width=device-width). A document-start script rewrites the
+     * viewport meta to width=1280 while desktop mode is on, the
+     * same trick Edge desktop mode uses. Registered/removed on
+     * toggle via the stock LX/6Xm boundary, reflection only.
+     */
+    private static final String VIEWPORT_SCRIPT =
+            "(()=>{const fix=()=>{let m=document.querySelector("
+            + "'meta[name=viewport]');if(!m){m=document.createElement"
+            + "('meta');m.name='viewport';(document.head||"
+            + "document.documentElement).appendChild(m);}"
+            + "if(m.content!=='width=1280')m.content='width=1280';};"
+            + "fix();new MutationObserver(fix).observe("
+            + "document.documentElement,{childList:true,subtree:true,"
+            + "attributes:true,attributeFilter:['content']});})();";
+
+    private static void syncViewportScript(WebView webView,
+                                           State state,
+                                           boolean desktop) {
+        try {
+            if (desktop && state.viewportScript == null) {
+                Class<?> cls = Class.forName("X.6Xm");
+                Method add = cls.getDeclaredMethod("A00", WebView.class,
+                        String.class, java.util.Set.class);
+                add.setAccessible(true);
+                state.viewportScript = add.invoke(null, webView,
+                        VIEWPORT_SCRIPT,
+                        Collections.singleton("*"));
+                Log.e(TAG, "desktop mode viewport script registered");
+            } else if (!desktop && state.viewportScript != null) {
+                Object handler = state.viewportScript;
+                state.viewportScript = null;
+                Field f = handler.getClass().getField("A00");
+                Object boundary = f.get(handler);
+                if (boundary != null) {
+                    boundary.getClass().getMethod("remove")
+                            .invoke(boundary);
+                }
+                Log.e(TAG, "desktop mode viewport script removed");
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "desktop mode viewport script FAILED", t);
+            PhoneBrowserDiag.record(
+                    "desktop mode viewport script FAILED " + t);
+        }
     }
 
     /** LX/2lW.<init> hook, before return: size from user preference. */
@@ -309,6 +572,7 @@ public final class PhoneBrowserDesktopMode {
                     + " metadataRestored=" + metadata);
         }
         state.applied = Boolean.valueOf(desktop);
+        syncViewportScript(webView, state, desktop);
     }
 
     static String toDesktopUserAgent(String ua) {

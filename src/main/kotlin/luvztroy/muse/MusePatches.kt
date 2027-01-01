@@ -1294,6 +1294,45 @@ val musePhoneBrowserDesktop = bytecodePatch(
         navigateImpl.addInstruction(1,
             BuilderInstruction11x(Opcode.MOVE_RESULT_OBJECT, navUrl))
         println("Phone browser desktop navigation hook installed in LocalBrowserTarget.A0a.")
+
+        // Bundle 1.4.20: agent navigation is CDP Page.navigate from
+        // the Rust engine and never calls Target.A0a
+        // (navigateFromUser), so the 1.4.19 marker loaded for real
+        // and DNS-failed on device. Intercept on the WebViewClient
+        // LX/4Yq instead: shouldInterceptRequest (pre-network),
+        // shouldOverrideUrlLoading (link/JS), onPageStarted (CDP).
+        // Entry hook: helper result in v0, early-return when handled.
+        fun clientHook(sig: String, helperName: String,
+                       helperParams: String, helperReturn: String,
+                       earlyReturn: String) {
+            val m = method("LX/4Yq;", sig)
+            val moveResult = if (helperReturn == "Z") "move-result"
+                else "move-result-object"
+            m.addInstructions(0, """
+                invoke-static {p1, p2}, $helper->$helperName($helperParams)$helperReturn
+                $moveResult v0
+                if-eqz v0, :desktop_original
+                $earlyReturn
+                :desktop_original
+            """.trimIndent())
+            println("Phone browser desktop client hook installed in LX/4Yq.$sig.")
+        }
+        clientHook(
+            "shouldInterceptRequest(Landroid/webkit/WebView;Landroid/webkit/WebResourceRequest;)Landroid/webkit/WebResourceResponse;",
+            "onIntercept",
+            "Landroid/webkit/WebView;Ljava/lang/Object;",
+            "Landroid/webkit/WebResourceResponse;",
+            "return-object v0")
+        clientHook(
+            "shouldOverrideUrlLoading(Landroid/webkit/WebView;Landroid/webkit/WebResourceRequest;)Z",
+            "onOverride",
+            "Landroid/webkit/WebView;Ljava/lang/Object;",
+            "Z", "return v0")
+        clientHook(
+            "onPageStarted(Landroid/webkit/WebView;Ljava/lang/String;Landroid/graphics/Bitmap;)V",
+            "onPageStarted",
+            "Landroid/webkit/WebView;Ljava/lang/String;",
+            "Z", "return-void")
         val onCreate = ApplicationOnCreateFingerprint.matchSingle()
         val appTarget = method(onCreate.originalClassDef.type, onCreate.originalMethod.id())
         val appThis = appTarget.implementation!!.registerCount - 1
