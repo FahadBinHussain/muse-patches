@@ -234,3 +234,24 @@
   Messenger web in a real task is the acceptance test, emulator
   screenshots only prove the patched app launches with the hook in
   the dex.
+- desktop mode toggle (bundle 1.4.19): 1.4.18 forced desktop on;
+  corrected to a real toggle, both sides. User: settings row
+  (PhoneBrowserDesktopSettings, same virtual-view-id detection as
+  auto-approve, stacked above its row) -> SharedPreferences
+  muse_phone_browser/desktop_mode, default on. Agent: per-target
+  override by navigating to
+  https://muse-desktop-mode.invalid/on|off|auto?next=<urlencoded>,
+  intercepted at LocalBrowserTarget.A0a(String) entry (dex-verified
+  navigation entry: normalize -> LX/4N9.A01 -> loadUrl on field
+  A0Y; rendering A0X, its LX/2lW A0D), override stored per WebView,
+  never writes the user pref, next= proceeds in the same call.
+  Effect timing exact: UA + client-hints reapplied before every
+  navigation load (next navigation, not the loaded page); LX/2lW
+  A02 packed viewport (width<<32|height, LX/2MG.A0K, A00 scale)
+  set in <init> hook from the user pref and updated on toggle for
+  rendering/coordinate mapping, mid-session layout resize not
+  guaranteed, new task always current. Stock mobile UA/metadata
+  captured at LX/6Xb.A00 return before first apply, restored on
+  off. Engine load/diag untouched (1.4.16/1.4.17 intact). Phone
+  proof still Fahad's: Messenger on, general site off, settings
+  toggle flip, each from the next navigation.

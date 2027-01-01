@@ -1,5 +1,5 @@
 {
-  "version": "1.4.18",
+  "version": "1.4.19",
   "patches": [
     {
       "name": "Auto-accept connection approvals",
@@ -663,7 +663,7 @@
     },
     {
       "name": "Phone browser desktop mode",
-      "description": "Present a desktop browser (desktop user agent and 1280x800 viewport) in the phone browser, so sites that block mobile browsers work.",
+      "description": "Desktop browser toggle for the phone browser (desktop user agent and 1280x800 viewport when on, for sites that block mobile browsers). User toggle in Settings, agent override per browser task.",
       "default": true,
       "category": null,
       "compatiblePackages": [

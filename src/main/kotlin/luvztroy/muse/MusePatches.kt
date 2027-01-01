@@ -1194,25 +1194,37 @@ val musePhoneBrowser = bytecodePatch(
     }
 }
 
-// Phone browser desktop mode (bundle 1.4.18, 21.0.0.28.138 only):
-// stock LX/6Xb.A00 creates every LocalBrowserWebView and rewrites the
+// Phone browser desktop mode toggle (bundle 1.4.19, 21.0.0.28.138
+// only; 1.4.18 was forced on, this makes it a real toggle): stock
+// LX/6Xb.A00 creates every LocalBrowserWebView and rewrites the
 // default WebView UA to a frozen mobile Chrome UA ("(Linux; Android
 // 10; K)", "Mobile" token kept, client-hints MOBILE=true), so sites
 // that block mobile browsers (Messenger web) refuse the phone
-// browser. The automation viewport is also phone-sized: LX/2lW
-// <init>(densityDpi) computes 384x832 CSS px at density/160 scale.
-// This patch is a separate selectable option on top of the phone
-// browser engine patch; it touches neither engine load (1.4.16 null
-// return) nor diag (1.4.17 file-only), so both fixes stay intact.
-// Hook 1: before the single return-object in LX/6Xb.A00, run
-// PhoneBrowserDesktopMode.apply(webView) (desktop UA string +
-// client-hints metadata). Hook 2: LX/2lW constants 384.0/832.0 ->
-// 1280.0/800.0 so desktop layouts fit the automation viewport;
-// rendering/coordinate mapping derive from the same LX/2lW object,
-// so they stay consistent.
+// browser. LX/2lW <init>(densityDpi) fixes the automation viewport
+// at 384x832 CSS px (A00 density/160 scale, A02 packed
+// width<<32|height, LX/2MG.A0K). LocalBrowserTarget.A0a(String) is
+// the navigation entry (normalize, LX/4N9.A01, loadUrl on field
+// A0Y WebView; rendering A0X, its LX/2lW A0D). Dex-verified in the
+// stock 21.0.0.28.138 apk. This patch is a separate selectable
+// option on top of the phone browser engine patch; it touches
+// neither engine load (1.4.16 null return) nor diag (1.4.17
+// file-only), so both fixes stay intact.
+// Toggle, two sides: user Settings row -> SharedPreferences
+// (default on, the 1.4.18 behaviour until changed); agent
+// per-target override via marker navigation
+// https://muse-desktop-mode.invalid/on|off|auto?next=<url>,
+// intercepted at Target.A0a entry, never writing the user pref.
+// Effect: UA + client-hints reapplied before every navigation
+// load, so a change applies from the next navigation; LX/2lW
+// packed viewport set at creation and updated on toggle.
+// Hooks: LX/6Xb.A00 single return -> apply(webView) captures the
+// stock mobile UA/metadata and applies the effective mode;
+// LX/2lW.<init> before return -> adjustViewport(this);
+// Target.A0a entry -> p1 = onNavigate(p0, p1);
+// AuraApplication.onCreate -> desktop settings row init.
 val musePhoneBrowserDesktop = bytecodePatch(
     name = "Phone browser desktop mode",
-    description = "Present a desktop browser (desktop user agent and 1280x800 viewport) in the phone browser, so sites that block mobile browsers work.",
+    description = "Desktop browser toggle for the phone browser (desktop user agent and 1280x800 viewport when on, for sites that block mobile browsers). User toggle in Settings, agent override per browser task.",
     default = true
 ) {
     compatibleWith(phoneBrowserCompatibility)
@@ -1220,6 +1232,7 @@ val musePhoneBrowserDesktop = bytecodePatch(
     extendWith("muse/phonebrowser.dex")
     execute {
         requirePhoneBrowserInput(packageMetadata)
+        val helper = "Lluvztroy/muse/phonebrowser/PhoneBrowserDesktopMode;"
         val create = method("LX/6Xb;",
             "A00(Landroid/content/Context;Ljava/lang/String;Ljava/util/Map;Lkotlin/jvm/functions/Function0;)Lcom/facebook/aura/localbrowser/LocalBrowserWebView;")
         val createImpl = create.implementation!!
@@ -1232,8 +1245,7 @@ val musePhoneBrowserDesktop = bytecodePatch(
         val webViewRegister = (createImpl.instructions[returnIndex] as
             com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction).registerA
         val applyRef = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
-            "Lluvztroy/muse/phonebrowser/PhoneBrowserDesktopMode;", "apply",
-            listOf("Landroid/webkit/WebView;"), "V")
+            helper, "apply", listOf("Landroid/webkit/WebView;"), "V")
         createImpl.addInstruction(returnIndex,
             com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
                 Opcode.INVOKE_STATIC_RANGE, webViewRegister, 1, applyRef))
@@ -1246,7 +1258,6 @@ val musePhoneBrowserDesktop = bytecodePatch(
         if (wideConstants.size != 3) throw PatchException(
             "Expected 3 const-wide/high16 in LX/2lW.<init>, got ${wideConstants.size}")
         val expected = listOf(160.0, 384.0, 832.0)
-        val replacement = listOf(160.0, 1280.0, 800.0)
         for ((slot, index) in wideConstants.withIndex()) {
             val insn = viewportImpl.instructions[index] as
                 com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction21lh
@@ -1254,14 +1265,45 @@ val musePhoneBrowserDesktop = bytecodePatch(
                 throw PatchException(
                     "LX/2lW viewport constant $slot changed: ${insn.wideLiteral}")
             }
-            if (slot > 0) {
-                viewportImpl.replaceInstruction(index,
-                    com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21lh(
-                        Opcode.CONST_WIDE_HIGH16, insn.registerA,
-                        java.lang.Double.doubleToRawLongBits(replacement[slot])))
-            }
         }
-        println("Phone browser desktop viewport set to 1280x800 CSS px (LX/2lW).")
+        if (viewportImpl.instructions.last().opcode != Opcode.RETURN_VOID ||
+            viewportImpl.instructions.count { it.opcode == Opcode.RETURN_VOID } != 1) {
+            throw PatchException("LX/2lW.<init> shape changed; unsupported build")
+        }
+        val viewportThis = viewportImpl.registerCount - 2
+        val adjustRef = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
+            helper, "adjustViewport", listOf("Ljava/lang/Object;"), "V")
+        viewportImpl.addInstruction(viewportImpl.instructions.lastIndex,
+            com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
+                Opcode.INVOKE_STATIC_RANGE, viewportThis, 1, adjustRef))
+        println("Phone browser desktop viewport hook installed in LX/2lW.<init> (toggle-sized, not forced).")
+        val navigate = method(
+            "Lcom/facebook/aura/localbrowser/LocalBrowserTarget;",
+            "A0a(Ljava/lang/String;)Z")
+        val navigateImpl = navigate.implementation!!
+        val navThis = navigateImpl.registerCount - 2
+        val navUrl = navigateImpl.registerCount - 1
+        val navigateRef = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
+            helper, "onNavigate",
+            listOf("Ljava/lang/Object;", "Ljava/lang/String;"),
+            "Ljava/lang/String;")
+        navigateImpl.addInstruction(0,
+            com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction35c(
+                Opcode.INVOKE_STATIC, 2, navThis, navUrl, 0, 0, 0,
+                navigateRef))
+        navigateImpl.addInstruction(1,
+            BuilderInstruction11x(Opcode.MOVE_RESULT_OBJECT, navUrl))
+        println("Phone browser desktop navigation hook installed in LocalBrowserTarget.A0a.")
+        val onCreate = ApplicationOnCreateFingerprint.matchSingle()
+        val appTarget = method(onCreate.originalClassDef.type, onCreate.originalMethod.id())
+        val appThis = appTarget.implementation!!.registerCount - 1
+        val initRef = com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference(
+            "Lluvztroy/muse/phonebrowser/PhoneBrowserDesktopSettings;",
+            "init", listOf("Landroid/content/Context;"), "V")
+        appTarget.implementation!!.addInstruction(0,
+            com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc(
+                Opcode.INVOKE_STATIC_RANGE, appThis, 1, initRef))
+        println("Phone browser desktop settings initialised in AuraApplication.onCreate.")
     }
 }
 
