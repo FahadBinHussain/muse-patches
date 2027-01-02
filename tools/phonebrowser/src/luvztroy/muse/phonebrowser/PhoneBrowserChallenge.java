@@ -154,6 +154,12 @@ public final class PhoneBrowserChallenge {
                         @Override
                         public Object invoke(Object proxy, Method method,
                                              Object[] args) {
+                            // The proxy also receives Object methods
+                            // (toString, hashCode); only the value
+                            // callback is the result.
+                            if (!"onReceiveValue".equals(method.getName())) {
+                                return null;
+                            }
                             String value = args != null && args.length > 0
                                     && args[0] != null
                                     ? String.valueOf(args[0]) : null;
@@ -211,12 +217,15 @@ public final class PhoneBrowserChallenge {
                 return;
             }
 
-            if (!challenge) {
+            if (probe.error) {
+                // The page state is unknown. Never claim a challenge
+                // is solved on a failed probe; keep the flow going.
+                report("CHALLENGE probe failed, the page state is unknown");
+            } else if (!challenge) {
                 finish(webView, state, "solved",
                         "the page is no longer a challenge");
                 return;
-            }
-            if (clearance > 0) {
+            } else if (clearance > 0) {
                 finish(webView, state, "solved",
                         "cf_clearance is present (length " + clearance + ")");
                 return;
@@ -444,6 +453,7 @@ public final class PhoneBrowserChallenge {
     /** Parsed probe result. */
     static final class Probe {
         boolean challenge;
+        boolean error;
         float viewportWidth;
         float viewportHeight;
         float frameLeft;
@@ -472,6 +482,10 @@ public final class PhoneBrowserChallenge {
                 text = text.substring(1, text.length() - 1);
             }
             text = text.replace("\\\"", "\"").replace("\\\\", "\\");
+            if (text.startsWith("E=")) {
+                probe.error = true;
+                return probe;
+            }
             String[] parts = text.split(";");
             for (String part : parts) {
                 int eq = part.indexOf('=');
