@@ -313,3 +313,29 @@
   unit tests, wired into build.sh before bundling. Phone proof
   still Fahad's: login/session survives swipe-reopen, settled
   log in diag after a page load.
+- long-background recovery (bundle 1.4.23): 1.4.21 recovery ran
+  once, 1.5s after a foreground return, only on that trigger;
+  phone still lost the browser after a long time in another app
+  (re-patch state on device unverified). Dex-verified gaps:
+  HatchNodeClient.A08 builds/sends the registration snapshot
+  only when the gateway connection state is connected (LX/6b3,
+  generation in A00), else silently skips; after a long
+  background the socket is commonly dead and reconnect takes
+  longer than 1.5s, so the single attempt landed in the skip
+  with no retry. Process death while backgrounded reset
+  wasBackgrounded, so the recents-restore path never triggered
+  recovery at all. WeakReference instance capture could also
+  be collected during a long background. Fix: trigger on
+  foreground return AND first activity start of a fresh
+  process, bounded retry schedule (1.5s/8s/25s/60s) until a
+  registration send is observed after the trigger
+  (markRegistrationSend timestamp), connection state +
+  generation logged per attempt, background duration logged,
+  strong references, missing instances resolved via stock
+  static getters NodeClient.A02(Context, identity) /
+  Runtime.A00(identity). Pure decisions in
+  PhoneBrowserRecoveryLogic with unit tests; emulator test
+  adds an am kill process-death restore cycle. Phone proof
+  still Fahad's: re-patch 1.4.23, leave the app for a long
+  stretch, return, browser task without swipe-reopen; diag
+  file shows trigger/backgroundMs/connection/sentObserved.

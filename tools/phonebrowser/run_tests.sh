@@ -16,4 +16,11 @@ javac --release 11 -d build/phonebrowser-tests \
 java -cp build/phonebrowser-tests \
   luvztroy.muse.phonebrowser.PhoneBrowserSessionLogicTest
 
+echo "=== phone browser recovery logic unit tests ==="
+javac --release 11 -d build/phonebrowser-tests \
+  tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserRecoveryLogic.java \
+  tools/phonebrowser/tests/PhoneBrowserRecoveryLogicTest.java
+java -cp build/phonebrowser-tests \
+  luvztroy.muse.phonebrowser.PhoneBrowserRecoveryLogicTest
+
 echo "all phone browser tests pass"

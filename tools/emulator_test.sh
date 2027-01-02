@@ -58,6 +58,15 @@ adb shell am start -n "$PKG/com.facebook.aura.main.AuraMainActivity" || true
 sleep 10
 shot 05-foreground-return
 
+echo "=== process-death restore cycle (bundle 1.4.23) ==="
+adb shell input keyevent 3 || true
+sleep 5
+adb shell am kill "$PKG" || true
+sleep 3
+adb shell am start -n "$PKG/com.facebook.aura.main.AuraMainActivity" || true
+sleep 15
+shot 06-process-death-return
+
 echo "=== logcat ==="
 adb logcat -d > evidence/logcat.txt || true
 grep -i "MuseAutoApprove" evidence/logcat.txt || echo "NO MuseAutoApprove log lines"
@@ -68,6 +77,9 @@ grep -q "desktop mode settings row injected" evidence/logcat.txt || { echo "LOUD
 grep -q "phone browser session persistence installed" evidence/logcat.txt || { echo "LOUD: session persistence not installed in logcat"; exit 1; }
 grep -q "foreground recovery installed" evidence/logcat.txt || { echo "LOUD: foreground recovery not installed in logcat"; exit 1; }
 grep -q "FOREGROUND RECOVERY" evidence/logcat.txt || { echo "LOUD: foreground recovery did not run after background/foreground cycle"; exit 1; }
+grep -q "browser recovery trigger=" evidence/logcat.txt || { echo "LOUD: no browser recovery trigger logged"; exit 1; }
+grep "browser recovery trigger=" evidence/logcat.txt || true
+grep "FOREGROUND RECOVERY" evidence/logcat.txt || true
 grep -iE "browser_engine|local_browser|Split loaded for built-in|engine_not_installed" evidence/logcat.txt | head -40 || echo "NO browser engine log lines"
 if grep -qE "Error loading downloadable module metadata|is not present in downloadable metadata map|VoltronMetadataAccessException" evidence/logcat.txt; then
   echo "LOUD: Voltron metadata load failed in logcat"; exit 1

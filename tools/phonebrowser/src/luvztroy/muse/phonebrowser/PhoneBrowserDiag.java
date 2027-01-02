@@ -8,7 +8,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
-import java.lang.ref.WeakReference;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import java.io.File;
@@ -36,11 +35,18 @@ public final class PhoneBrowserDiag {
     private static final String TAG = "MusePhoneBrowser";
     private static final ArrayDeque<String> TRAIL = new ArrayDeque<>();
     private static Context appContext;
-    private static WeakReference<Object> nodeClientRef;
-    private static WeakReference<Object> runtimeRef;
+    // Strong references (1.4.23): both are process singletons,
+    // and a WeakReference could be collected during a long
+    // background, leaving recovery with not-captured instances.
+    private static Object nodeClientRef;
+    private static Object runtimeRef;
+    private static Object identityRef;
     private static boolean recoveryInstalled;
     private static int startedActivities;
     private static boolean wasBackgrounded;
+    private static boolean sawFirstStart;
+    private static long backgroundedAtMs;
+    private static long lastRegistrationSendAtMs;
 
     private PhoneBrowserDiag() {
     }
@@ -115,16 +121,23 @@ public final class PhoneBrowserDiag {
                         @Override public void onActivityStarted(
                                 Activity a) {
                             startedActivities++;
-                            if (wasBackgrounded) {
+                            boolean first = !sawFirstStart;
+                            sawFirstStart = true;
+                            String trigger = PhoneBrowserRecoveryLogic
+                                    .trigger(wasBackgrounded, first);
+                            if (trigger != null) {
+                                long bgMs = wasBackgrounded
+                                        && backgroundedAtMs > 0
+                                        ? android.os.SystemClock
+                                                .elapsedRealtime()
+                                                - backgroundedAtMs
+                                        : -1;
                                 wasBackgrounded = false;
-                                record("foreground return detected; "
-                                        + "scheduling browser recovery");
-                                new Handler(Looper.getMainLooper())
-                                        .postDelayed(new Runnable() {
-                                            @Override public void run() {
-                                                foregroundRecovery();
-                                            }
-                                        }, 1500);
+                                record("browser recovery trigger="
+                                        + trigger
+                                        + " backgroundMs=" + bgMs);
+                                scheduleRecovery(trigger, 0,
+                                        System.currentTimeMillis());
                             }
                         }
                         @Override public void onActivityResumed(
@@ -137,6 +150,8 @@ public final class PhoneBrowserDiag {
                             if (startedActivities <= 0) {
                                 startedActivities = 0;
                                 wasBackgrounded = true;
+                                backgroundedAtMs = android.os
+                                        .SystemClock.elapsedRealtime();
                                 record("app backgrounded");
                             }
                         }
@@ -152,11 +167,49 @@ public final class PhoneBrowserDiag {
         }
     }
 
-    private static void foregroundRecovery() {
+    private static void scheduleRecovery(final String trigger,
+            final int attempt, final long triggerAtMs) {
+        new Handler(Looper.getMainLooper()).postDelayed(
+                new Runnable() {
+                    @Override public void run() {
+                        foregroundRecovery(trigger, attempt,
+                                triggerAtMs);
+                    }
+                }, PhoneBrowserRecoveryLogic
+                        .delayForAttempt(attempt));
+    }
+
+    /**
+     * Bundle 1.4.23: long-background recovery. 1.4.21 ran once,
+     * 1.5s after a foreground return, and only on that trigger.
+     * Dex-verified gaps that break exactly the long case:
+     * HatchNodeClient.A08 builds/sends the snapshot only when
+     * the gateway connection state is connected (LX/6b3), else
+     * it silently skips; after a long background the socket is
+     * commonly dead (Doze/NAT) and reconnect takes longer than
+     * 1.5s, so the single attempt landed in the skip and
+     * nothing retried. Process death while backgrounded also
+     * reset wasBackgrounded, so no trigger fired at all on the
+     * recents-restore path. Now: trigger on foreground return
+     * AND first start of a fresh process, retry on a bounded
+     * schedule until a registration send is observed after the
+     * trigger, log the connection state + generation on every
+     * attempt, and resolve missing instances through the stock
+     * static getters (NodeClient.A02 / Runtime.A00) using the
+     * captured identity (LX/4ue).
+     */
+    private static void foregroundRecovery(String trigger,
+            int attempt, long triggerAtMs) {
+        boolean sent = PhoneBrowserRecoveryLogic
+                .sentAfterTrigger(lastRegistrationSendAtMs,
+                        triggerAtMs);
         StringBuilder out = new StringBuilder("FOREGROUND RECOVERY");
+        out.append(" trigger=").append(trigger)
+                .append(" attempt=").append(attempt)
+                .append(" sentObserved=").append(sent);
+        resolveInstances(out);
         try {
-            Object runtime = runtimeRef == null ? null
-                    : runtimeRef.get();
+            Object runtime = runtimeRef;
             if (runtime == null) {
                 out.append(" runtime=not-captured");
             } else {
@@ -176,11 +229,12 @@ public final class PhoneBrowserDiag {
             out.append(" runtimeStepFailed=").append(t);
         }
         try {
-            Object client = nodeClientRef == null ? null
-                    : nodeClientRef.get();
+            Object client = nodeClientRef;
             if (client == null) {
                 out.append(" nodeClient=not-captured");
             } else {
+                out.append(" connection=")
+                        .append(connectionStateOf(client));
                 java.lang.reflect.Field cache =
                         client.getClass().getDeclaredField("A0a");
                 cache.setAccessible(true);
@@ -205,8 +259,91 @@ public final class PhoneBrowserDiag {
         } catch (Throwable t) {
             out.append(" foregroundServiceStepFailed=").append(t);
         }
+        boolean retry = PhoneBrowserRecoveryLogic
+                .shouldRetry(attempt, sent);
+        out.append(" retry=").append(retry);
         report(out.toString());
         Log.i(TAG, out.toString());
+        if (retry) {
+            scheduleRecovery(trigger, attempt + 1, triggerAtMs);
+        }
+    }
+
+    /** Fill missing captured instances via stock static getters. */
+    private static void resolveInstances(StringBuilder out) {
+        try {
+            if (identityRef == null && runtimeRef != null) {
+                identityRef = getField(runtimeRef, "A09");
+            }
+            if (identityRef == null && nodeClientRef != null) {
+                identityRef = getField(nodeClientRef, "A0K");
+            }
+            if (identityRef == null) {
+                out.append(" identity=not-captured");
+                return;
+            }
+            if (nodeClientRef == null && appContext != null) {
+                Class<?> clientCls = Class.forName(
+                        "com.facebook.aura.nodes.HatchNodeClient");
+                for (java.lang.reflect.Method m
+                        : clientCls.getDeclaredMethods()) {
+                    if (m.getName().equals("A02")
+                            && m.getParameterTypes().length == 2) {
+                        m.setAccessible(true);
+                        nodeClientRef = m.invoke(null, appContext,
+                                identityRef);
+                        out.append(" nodeClientResolved=")
+                                .append(nodeClientRef != null);
+                        break;
+                    }
+                }
+            }
+            if (runtimeRef == null) {
+                Class<?> runtimeCls = Class.forName(
+                        "com.facebook.aura.localbrowser"
+                                + ".LocalBrowserRuntime");
+                for (java.lang.reflect.Method m
+                        : runtimeCls.getDeclaredMethods()) {
+                    if (m.getName().equals("A00")
+                            && m.getParameterTypes().length == 1
+                            && java.lang.reflect.Modifier
+                                    .isStatic(m.getModifiers())) {
+                        m.setAccessible(true);
+                        runtimeRef = m.invoke(null, identityRef);
+                        out.append(" runtimeResolved=")
+                                .append(runtimeRef != null);
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            out.append(" resolveFailed=").append(t);
+        }
+    }
+
+    /** Gateway connection state class + generation, or a label. */
+    private static String connectionStateOf(Object client) {
+        try {
+            Object backend = getField(client, "A0Y");
+            if (backend == null) {
+                return "no-backend";
+            }
+            Object flow = getField(backend, "A03");
+            Object value = flow.getClass()
+                    .getMethod("getValue").invoke(flow);
+            if (value == null) {
+                return "null";
+            }
+            String name = value.getClass().getName();
+            Object gen = null;
+            try {
+                gen = getField(value, "A00");
+            } catch (Throwable ignored) {
+            }
+            return name + " gen=" + gen;
+        } catch (Throwable t) {
+            return "unreadable:" + t;
+        }
     }
 
     public static synchronized void record(String stage) {
@@ -225,12 +362,13 @@ public final class PhoneBrowserDiag {
 
     /** HatchNodeClient.A08 registration snapshot build/send entry. */
     public static void markRegistrationBuild(Object o) {
-        nodeClientRef = new WeakReference<>(o);
+        nodeClientRef = o;
         report("REGISTRATION build entry (NodeClient A08)");
     }
 
     /** HatchClientCapabilitiesProtocol.A02 register_capabilities send. */
     public static void markRegistrationSend(Object o) {
+        lastRegistrationSendAtMs = System.currentTimeMillis();
         report("REGISTRATION send entry (protocol A02)");
     }
 
@@ -241,7 +379,7 @@ public final class PhoneBrowserDiag {
 
     /** LocalBrowserRuntime.A08 reregister request entry. */
     public static void markReregister(Object o) {
-        runtimeRef = new WeakReference<>(o);
+        runtimeRef = o;
         report("REREGISTER requested (Runtime A08)");
     }
 
@@ -484,7 +622,7 @@ public final class PhoneBrowserDiag {
     public static void markRuntimeSession(Object o) { report("runtime A01 session create"); }
     public static void markRuntimeLoad(Object o) { record("runtime A03 engine load"); }
     public static void markRuntimePrepare(Object o) {
-        runtimeRef = new WeakReference<>(o);
+        runtimeRef = o;
         record("runtime A04 engine prepare");
     }
     public static void markRuntimeCreate(Object o) { report("runtime A05 engine create"); }

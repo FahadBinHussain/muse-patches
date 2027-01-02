@@ -17,6 +17,7 @@ diag = (pb / "PhoneBrowserDiag.java").read_text()
 desktop = (pb / "PhoneBrowserDesktopMode.java").read_text()
 session = (pb / "PhoneBrowserSession.java").read_text()
 logic = (pb / "PhoneBrowserSessionLogic.java").read_text()
+recovery = (pb / "PhoneBrowserRecoveryLogic.java").read_text()
 patches = (root / "src/main/kotlin/luvztroy/muse"
            / "MusePatches.kt").read_text()
 build = (root / "build.sh").read_text()
@@ -48,7 +49,17 @@ checks = [
      and "performClick" not in session),
     ("tests gate the build",
      "run_tests.sh" in build),
-    ("bundle version bumped", "Version: 1.4.22" in build),
+    ("1.4.23 long-background recovery triggers",
+     "process-start" in recovery
+     and "foreground-return" in recovery
+     and "scheduleRecovery" in diag),
+    ("1.4.23 recovery retries until send observed",
+     "shouldRetry" in recovery and "sentObserved" in diag
+     and "lastRegistrationSendAtMs" in diag),
+    ("1.4.23 strong instance references",
+     "new WeakReference" not in diag
+     and "resolveInstances" in diag),
+    ("bundle version bumped", "Version: 1.4.23" in build),
 ]
 failed = [name for name, ok in checks if not ok]
 for name, ok in checks:
