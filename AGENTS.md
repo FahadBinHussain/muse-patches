@@ -396,3 +396,14 @@
   Cloudflare-protected page in the phone browser, diag file shows
   "CHALLENGE detected" -> "CHALLENGE real touch dispatched" ->
   "CHALLENGE solved: cf_clearance is present".
+- local build on windows (bundle 1.4.24): build.sh is linux-first
+  (colon classpath separator, POSIX paths) and the windows JVM
+  splits -cp on ';'. Building it on this box needs the JVM shim from
+  automata-private/tools/gitbash-jvm-shim (java + javac) first on
+  PATH inside the git-bash session, plus
+  JAVA_HOME=/c/Users/Admin/scoop/apps/temurin21-jdk/current so the
+  D8 --lib paths resolve. Without the shim the build dies at
+  "Could not find or load main class Assemble" and later with
+  "Unsupported source file type" / NoSuchFileException on
+  \c\Users\... . The CI (ubuntu) build needs none of it. The card
+  is automata-private knowledge/TOOL-GITBASH-JVM-CLASSPATH.
