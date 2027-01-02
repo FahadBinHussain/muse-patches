@@ -19,9 +19,6 @@ import android.widget.FrameLayout;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Collections;
 import java.util.WeakHashMap;
@@ -82,6 +79,7 @@ public final class PhoneBrowserDesktopMode {
         Boolean override; // agent per-target override, null = follow user
         Boolean applied;  // last mode actually applied to this WebView
         Object viewportScript; // document-start script handler
+        Object parityScript;   // Chrome feature-parity script handler
         Button button;    // Edge-like floating desktop toggle
         boolean buttonWatching;
     }
@@ -147,10 +145,12 @@ public final class PhoneBrowserDesktopMode {
             WebSettings settings = webView.getSettings();
             if (state.mobileUa == null) {
                 state.mobileUa = settings.getUserAgentString();
-                state.mobileMetadata = getMetadataMap(settings);
+                state.mobileMetadata =
+                        PhoneBrowserIdentity.getMetadataMap(settings);
             }
             boolean desktop = userDesktopEnabled(webView.getContext());
             applyMode(webView, state, desktop, "create/user-pref");
+            installParity(webView, state);
             PhoneBrowserSession.onCreate(webView);
             installButton(webView, state);
         } catch (Throwable t) {
@@ -178,7 +178,8 @@ public final class PhoneBrowserDesktopMode {
             if (state.mobileUa == null) {
                 state.mobileUa = webView.getSettings().getUserAgentString();
                 state.mobileMetadata =
-                        getMetadataMap(webView.getSettings());
+                        PhoneBrowserIdentity.getMetadataMap(
+                                webView.getSettings());
             }
             String next = consumeMarker(state, url);
             boolean desktop = state.override != null
@@ -548,113 +549,42 @@ public final class PhoneBrowserDesktopMode {
                                   boolean desktop, String reason) {
         WebSettings settings = webView.getSettings();
         if (desktop) {
-            settings.setUserAgentString(
-                    toDesktopUserAgent(state.mobileUa));
+            String applied = PhoneBrowserIdentity.applyDesktop(webView,
+                    state.mobileUa, state.mobileMetadata);
             settings.setUseWideViewPort(true);
             settings.setLoadWithOverviewMode(true);
-            Map<String, Object> map = state.mobileMetadata == null
-                    ? new HashMap<String, Object>()
-                    : new HashMap<String, Object>(state.mobileMetadata);
-            map.put("MOBILE", Boolean.FALSE);
-            map.put("PLATFORM", "Windows");
-            map.put("PLATFORM_VERSION", "15.0.0");
-            map.put("ARCHITECTURE", "x86");
-            map.put("BITNESS", "64");
-            map.put("MODEL", "");
-            map.put("WOW64", Boolean.FALSE);
-            List<String> formFactors = new ArrayList<String>();
-            formFactors.add("Desktop");
-            map.put("FORM_FACTORS", formFactors.toArray(new String[0]));
-            boolean metadata = setMetadataMap(settings, map);
             Log.e(TAG, "desktop mode ON reason=" + reason
-                    + " metadata=" + metadata
+                    + " applied=" + (applied != null)
                     + " ua=" + settings.getUserAgentString());
             PhoneBrowserDiag.record("desktop mode ON reason=" + reason
-                    + " metadata=" + metadata);
+                    + " applied=" + (applied != null));
         } else {
-            settings.setUserAgentString(state.mobileUa);
+            String applied = PhoneBrowserIdentity.applyMobile(webView,
+                    state.mobileUa, state.mobileMetadata);
             settings.setUseWideViewPort(false);
             settings.setLoadWithOverviewMode(false);
-            boolean metadata = state.mobileMetadata != null
-                    && setMetadataMap(settings, state.mobileMetadata);
             Log.e(TAG, "desktop mode OFF reason=" + reason
-                    + " metadataRestored=" + metadata
+                    + " applied=" + (applied != null)
                     + " ua=" + settings.getUserAgentString());
             PhoneBrowserDiag.record("desktop mode OFF reason=" + reason
-                    + " metadataRestored=" + metadata);
+                    + " applied=" + (applied != null));
         }
         state.applied = Boolean.valueOf(desktop);
         syncViewportScript(webView, state, desktop);
     }
 
-    static String toDesktopUserAgent(String ua) {
-        if (ua == null || ua.isEmpty()) {
-            return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    + "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    + "Chrome/120.0.0.0 Safari/537.36";
-        }
-        String out = ua.replaceAll("\\(Linux; Android[^)]*\\)",
-                "(Windows NT 10.0; Win64; x64)");
-        out = out.replace(" Mobile Safari/", " Safari/");
-        out = out.replace(" Mobile/", " ");
-        return out;
-    }
-
     /**
-     * UA client-hints metadata through the same boundary interface
-     * stock code uses (LX/6Xi.A00 wraps WebSettings, field A00 is
-     * the WebSettingsBoundaryInterface). Reflection only, so no
-     * obfuscated type is referenced at compile time. Failures are
-     * logged loudly and reported, never guessed around.
+     * Chrome feature parity for the WebView (bundle 1.4.24): real
+     * Chrome on Android exposes window.chrome, a WebView does not,
+     * and a page that checks sees an embedded view instead of a
+     * browser. The script is registered once per WebView at
+     * document start through the stock boundary.
      */
-    private static Object boundary(WebSettings settings) throws Exception {
-        Class<?> converter = Class.forName("X.6Xi");
-        Method wrap = converter.getDeclaredMethod("A00",
-                WebSettings.class);
-        wrap.setAccessible(true);
-        Object wrapped = wrap.invoke(null, settings);
-        Field boundaryField = wrapped.getClass().getField("A00");
-        return boundaryField.get(wrapped);
-    }
-
-    private static Map<String, Object> getMetadataMap(
-            WebSettings settings) {
-        try {
-            Object boundary = boundary(settings);
-            if (boundary == null) {
-                Log.e(TAG, "desktop mode metadata unavailable: "
-                        + "boundary is null (unsupported WebView)");
-                return null;
-            }
-            Method getMap = boundary.getClass().getMethod(
-                    "getUserAgentMetadataMap");
-            @SuppressWarnings("unchecked")
-            Map<String, Object> current =
-                    (Map<String, Object>) getMap.invoke(boundary);
-            return current == null ? null
-                    : new HashMap<String, Object>(current);
-        } catch (Throwable t) {
-            Log.e(TAG, "desktop mode metadata read FAILED", t);
-            return null;
+    private static void installParity(WebView webView, State state) {
+        if (state.parityScript != null) {
+            return;
         }
-    }
-
-    private static boolean setMetadataMap(WebSettings settings,
-                                          Map<String, Object> map) {
-        try {
-            Object boundary = boundary(settings);
-            if (boundary == null) {
-                Log.e(TAG, "desktop mode metadata unavailable: "
-                        + "boundary is null (unsupported WebView)");
-                return false;
-            }
-            Method setMap = boundary.getClass().getMethod(
-                    "setUserAgentMetadataFromMap", Map.class);
-            setMap.invoke(boundary, map);
-            return true;
-        } catch (Throwable t) {
-            Log.e(TAG, "desktop mode metadata FAILED", t);
-            return false;
-        }
+        state.parityScript =
+                PhoneBrowserIdentity.installParityScript(webView);
     }
 }

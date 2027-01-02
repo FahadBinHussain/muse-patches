@@ -24,16 +24,23 @@ import android.webkit.WebView;
  *    before Chromium writes them. Flush on page finish.
  * 2. No settle handling: after a page finishes, wait SETTLE_MS
  *    and log loudly that the page settled, so the user interacts
- *    with a stable page. No click is ever synthesized; any site
- *    check is solved by the user manually.
+ *    with a stable page.
  * 3. Visibility: while the browser is shown in the foreground,
  *    keep the WebView VISIBLE (a hidden WebView pauses rendering
  *    and timers). Checked on the existing 1s watcher tick.
+ * 4. Bundle 1.4.24: a Cloudflare challenge used to sit there
+ *    forever, because nothing ever let it settle and nothing ever
+ *    loaded the target URL again. The challenge flow lives in
+ *    PhoneBrowserChallenge and is started from here.
  *
- * Explicitly out of scope: user-agent spoofing, hiding automation
- * signals, and auto-clicking any challenge. Engine load (1.4.16),
- * diag (1.4.17), desktop mode (1.4.20) and foreground recovery
- * (1.4.21) are untouched.
+ * The identity rules (bundle 1.4.24) live in PhoneBrowserIdentity:
+ * the browser reports the Chromium version, Android release and
+ * device model it actually runs, and the challenge is clicked as a
+ * real pointer event at the widget's own position, never as a
+ * JavaScript-dispatched fake click.
+ *
+ * Engine load (1.4.16), diag (1.4.17), desktop mode (1.4.20) and
+ * foreground recovery (1.4.21) are untouched.
  */
 public final class PhoneBrowserSession {
     private static final String TAG = "MusePhoneBrowser";
@@ -113,6 +120,10 @@ public final class PhoneBrowserSession {
                     + PhoneBrowserSessionLogic.SETTLE_MS + "ms url=" + url);
             PhoneBrowserDiag.record(
                     "phone browser session page finished cookies flushed");
+            // Bundle 1.4.24: a Cloudflare challenge needs the settle
+            // time, a real click at the widget and a re-navigation of
+            // the target URL. The flow owns its own timing.
+            PhoneBrowserChallenge.onPageFinished(webView, url);
             HANDLER.postDelayed(new Runnable() {
                 @Override public void run() {
                     long elapsed =

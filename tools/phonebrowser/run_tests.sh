@@ -23,4 +23,18 @@ javac --release 11 -d build/phonebrowser-tests \
 java -cp build/phonebrowser-tests \
   luvztroy.muse.phonebrowser.PhoneBrowserRecoveryLogicTest
 
+echo "=== phone browser identity logic unit tests ==="
+javac --release 11 -d build/phonebrowser-tests \
+  tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserIdentityLogic.java \
+  tools/phonebrowser/tests/PhoneBrowserIdentityLogicTest.java
+java -cp build/phonebrowser-tests \
+  luvztroy.muse.phonebrowser.PhoneBrowserIdentityLogicTest
+
+echo "=== phone browser challenge logic unit tests ==="
+javac --release 11 -d build/phonebrowser-tests \
+  tools/phonebrowser/src/luvztroy/muse/phonebrowser/PhoneBrowserChallengeLogic.java \
+  tools/phonebrowser/tests/PhoneBrowserChallengeLogicTest.java
+java -cp build/phonebrowser-tests \
+  luvztroy.muse.phonebrowser.PhoneBrowserChallengeLogicTest
+
 echo "all phone browser tests pass"

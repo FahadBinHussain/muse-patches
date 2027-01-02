@@ -1,7 +1,7 @@
 {
-  "created_at": "2027-01-02T04:44:54",
-  "description": "Clone, MC Debug, top-left menu long-press, Mobile Config JSON import/export, local trust, crash log clipboard, auto-accept approvals, phone browser engine and phone browser desktop mode toggle. All enabled by default.",
-  "download_url": "https://github.com/FahadBinHussain/muse-patches/releases/download/v1.4.23/muse-patches-1.4.23.mpp",
+  "created_at": "2027-01-02T12:13:26",
+  "description": "Clone, MC Debug, top-left menu long-press, Mobile Config JSON import/export, local trust, crash log clipboard, auto-accept approvals, phone browser engine, real browser identity and the Cloudflare challenge flow. All enabled by default.",
+  "download_url": "https://github.com/FahadBinHussain/muse-patches/releases/download/v1.4.24/muse-patches-1.4.24.mpp",
   "signature_download_url": "",
-  "version": "1.4.23"
+  "version": "1.4.24"
 }

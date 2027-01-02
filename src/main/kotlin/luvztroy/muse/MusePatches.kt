@@ -1238,9 +1238,21 @@ val musePhoneBrowser = bytecodePatch(
 // LX/2lW.<init> before return -> adjustViewport(this);
 // Target.A0a entry -> p1 = onNavigate(p0, p1);
 // AuraApplication.onCreate -> desktop settings row init.
+// Bundle 1.4.24: the identity is no longer the stock frozen UA.
+// PhoneBrowserIdentity reports the browser the phone really is:
+// the Chromium version from the live client hints (or from the
+// installed WebView provider package), the real Android release
+// and device model, no "Version/4.0" and no "wv" marker, and client
+// hints that agree with it. PhoneBrowserChallenge handles a
+// Cloudflare challenge: the page settles 12s, the widget is clicked
+// with a real MotionEvent at its own position (never a JavaScript
+// fake click), the target URL is loaded again when the widget does
+// not pass, and cf_clearance is verified and kept. The 1.4.22
+// "no UA spoofing, no automation-signal hiding, no synthesized
+// click" rule is removed by that bundle.
 val musePhoneBrowserDesktop = bytecodePatch(
     name = "Phone browser desktop mode",
-    description = "Desktop browser toggle for the phone browser (desktop user agent and 1280x800 viewport when on, for sites that block mobile browsers). User toggle in Settings, agent override per browser task.",
+    description = "Phone browser identity and Cloudflare challenge flow: the browser reports the Chromium version, Android release and device model it really runs (no frozen user agent, no WebView markers), and a challenge page is settled, clicked with a real pointer event and re-navigated instead of hanging. The desktop toggle (desktop user agent and 1280x800 viewport when on) stays in Settings.",
     default = true
 ) {
     compatibleWith(phoneBrowserCompatibility)
@@ -1352,8 +1364,10 @@ val musePhoneBrowserDesktop = bytecodePatch(
         // Bundle 1.4.22: ordinary session persistence on page
         // finish (cookie flush + settle wait, PhoneBrowserSession).
         // Helper always returns false, stock handling proceeds.
-        // No user-agent change, no automation-signal hiding, no
-        // synthesized click anywhere in this path.
+        // Bundle 1.4.24: the same page-finish hook starts the
+        // Cloudflare challenge flow (PhoneBrowserChallenge): settle
+        // 12s, click the widget with a real MotionEvent at its own
+        // position, load the target URL again, verify cf_clearance.
         clientHook(
             "onPageFinished(Landroid/webkit/WebView;Ljava/lang/String;)V",
             "onPageFinished",

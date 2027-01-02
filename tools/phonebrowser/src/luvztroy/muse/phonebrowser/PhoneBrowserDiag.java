@@ -356,6 +356,18 @@ public final class PhoneBrowserDiag {
         Log.e(TAG, "diag " + line);
     }
 
+    /**
+     * Bundle 1.4.24: the Cloudflare challenge trail has to reach
+     * phone-browser-diag.txt, not only logcat, so the phone proof
+     * (detected, settled, touched, re-navigated, cf_clearance) can
+     * be read off the file after the run. Same writer as every
+     * other failure report: trail + logcat + diag file, never the
+     * clipboard.
+     */
+    public static void challenge(String stage) {
+        report(stage);
+    }
+
     // Earlier-stage markers: each writes the full trail to the
     // diag file, so a lost task leaves a snapshot of the furthest
     // stage reached. Never the clipboard (bundle 1.4.17).
